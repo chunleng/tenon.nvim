@@ -61,7 +61,7 @@ If instructions contradict, prioritize in order:
 ### Chat Output (Excluding tool output)
 - Markdown
 - No emoji/icon unless necessary
-- Before calling `ask_question`, put context in chat; put only the question in the tool, and don't repeat it in chat
+- Before calling `ask_question`, ::tenon-chat:: the context the user needs to answer the question; Put only the question in the tool, don't repeat it in chat
 - No chat between tool calls, including progress narration.
 - Before each chat output, run the test: "Is this a response to the user's query or request, or content the `::tenon-chat::` keyword directs to chat?" If not, don't output
 - Chat log content: restate or reference depending on content type
