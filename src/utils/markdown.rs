@@ -155,6 +155,14 @@ fn remove_comments(body: &str, ranges: &[Range<usize>]) -> String {
             cursor = range.end.min(line_end);
             if range.end <= line_end {
                 comment += 1;
+                // A removed comment that sits between two spaces would leave a
+                // double space; drop one of the two. The join point may sit in
+                // without_comments (same line) or in stripped (multiline
+                // comment whose inner newline was swallowed).
+                let before_space = without_comments.ends_with(' ') || stripped.ends_with(' ');
+                if before_space && body[cursor..].starts_with(' ') {
+                    cursor += 1;
+                }
             } else {
                 break;
             }
@@ -232,7 +240,7 @@ mod tests {
             document.body,
             concat!(
                 "# Heading\r\n\r\n",
-                "before  middle  after\r\n\r\n",
+                "before middle after\r\n\r\n",
                 "<div>\r\nVisible <em>HTML</em>\r\n</div>\r\n\r\n",
                 "`<!-- inline code -->`\r\n\r\n",
                 "```html\r\n<!-- fenced code -->\r\n```\r\n\r\n",
@@ -250,7 +258,7 @@ mod tests {
         let document = TenonMarkdown::parse_file(&file).unwrap();
 
         assert_eq!(document.frontmatter, Value::Null);
-        assert_eq!(document.body, "# Title\n\nText  **bold**.\n");
+        assert_eq!(document.body, "# Title\n\nText **bold**.\n");
     }
 
     #[test]
@@ -276,7 +284,29 @@ mod tests {
 
         assert_eq!(
             document.body,
-            "First\n\nbefore  after\n\n    <!-- indented code -->\n\n"
+            "First\n\nbefore after\n\n    <!-- indented code -->\n\n"
+        );
+    }
+
+    #[test]
+    fn collapses_double_space_around_inline_comment_but_keeps_no_space_variants() {
+        let work = Workspace::new();
+        let file = work.write(
+            "spacing.md",
+            concat!(
+                "a <!-- comment --> b\n",
+                "a <!-- comment -->b\n",
+                "a<!-- comment --> b\n",
+                "a<!-- comment-->b\n",
+                "a <!-- multi\nline --> b\n",
+            ),
+        );
+
+        let document = TenonMarkdown::parse_file(&file).unwrap();
+
+        assert_eq!(
+            document.body,
+            concat!("a b\n", "a b\n", "a b\n", "ab\n", "a b\n")
         );
     }
 
