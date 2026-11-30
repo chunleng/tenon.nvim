@@ -30,3 +30,13 @@ When writing a `::tenon-chat::` instruction, use a quoted string only if the exa
 Add a decision test (quick yes/no questions to apply it) only when the rule can't cover every case on its own.
 - Example: Rule "don't over-engineer" → test: "Who asked? What breaks? Real pain?"
 
+### Add Comments for Future Editors
+Directive and choreo instruction files can contain HTML comments (`<!-- ... -->`). The runtime strips them before injection, except inside code spans and blocks, so the agent never reads them; only future editors do.
+
+When knowledge about a clause is not evident from its text, record it in a comment attached to that clause:
+- Why the clause exists: the agent behavior problem or user request it addresses, so a future editor does not mistake the clause for redundancy and delete it
+- A rejected alternative and why it failed
+- A constraint from outside the file (e.g. its path referenced by code elsewhere)
+
+Never write in a comment: instructions the agent must follow (keep them as prompt text), or a restatement of the clause it annotates.
+When a comment no longer matches the clause it annotates, update or delete the comment.
