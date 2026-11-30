@@ -3,7 +3,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::utils::plugin_path;
+use anyhow::{Result, anyhow};
+
+use crate::utils::{markdown::TenonMarkdown, plugin_path};
 
 /// Describes where a directive's content comes from: user files or a named
 /// registry preset.
@@ -30,13 +32,20 @@ pub enum PresetContent {
 impl DirectiveSource {
     /// Resolve the source into its final XML string format.
     ///
-    /// - `File` emits one `<directive file="...">` tag per non-empty file.
-    /// - `Preset` emits a single `<directive preset="...">` tag; a file preset
-    ///   with a missing or empty file returns an error (no tag is generated).
+    /// Every source is parsed as Markdown through `TenonMarkdown`, stripping
+    /// YAML frontmatter and HTML comments; only the parsed body is injected
+    /// as tag content. Parse failures return errors carrying the file path
+    /// and YAML cause.
     ///
-    /// Missing or empty files produce no tag. The condition, when present,
-    /// is emitted as an attribute on every produced tag.
-    pub fn resolve(&self, condition: Option<&str>) -> Result<String, std::io::Error> {
+    /// - `File` emits one `<directive file="...">` tag per file, skipping
+    ///   missing files and bodies that strip to empty.
+    /// - `Preset` emits a single `<directive preset="...">` tag; inline text
+    ///   that strips to an empty body emits no tag, and a preset file that
+    ///   is missing, empty, or strips to an empty body returns an error.
+    ///
+    /// The condition, when present, is emitted as an attribute on every
+    /// produced tag.
+    pub fn resolve(&self, condition: Option<&str>) -> Result<String> {
         let cond_attr = condition
             .map(|c| format!(r#" condition="{}""#, c))
             .unwrap_or_default();
@@ -44,42 +53,49 @@ impl DirectiveSource {
             DirectiveSource::File { paths } => {
                 let mut tags = Vec::new();
                 for path in paths {
-                    if let Some(content) = read_non_empty(path)? {
+                    if let Some(body) = parse_file_body(path)? {
                         tags.push(format!(
                             "<directive{} file=\"{}\">{}</directive>",
                             cond_attr,
                             path.display(),
-                            content
+                            body
                         ));
                     }
                 }
                 Ok(tags.join("\n"))
             }
-            DirectiveSource::Preset { id, content } => match content {
-                PresetContent::Text(value) => Ok(format!(
+            DirectiveSource::Preset { id, content } => {
+                let body = match content {
+                    PresetContent::Text(value) => {
+                        let body = TenonMarkdown::parse(value)?.body;
+                        if body.trim().is_empty() {
+                            return Ok(String::new());
+                        }
+                        body
+                    }
+                    PresetContent::File(path) => {
+                        let Some(body) = parse_file_body(path)? else {
+                            return Err(anyhow!(
+                                "Preset file not found or empty: {}",
+                                path.display()
+                            ));
+                        };
+                        body
+                    }
+                };
+                Ok(format!(
                     "<directive{} preset=\"{}\">{}</directive>",
-                    cond_attr, id, value
-                )),
-                PresetContent::File(path) => {
-                    let Some(content) = read_non_empty(path)? else {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::NotFound,
-                            format!("Preset file not found or empty: {}", path.display()),
-                        ));
-                    };
-                    Ok(format!(
-                        "<directive{} preset=\"{}\">{}</directive>",
-                        cond_attr, id, content
-                    ))
-                }
-            },
+                    cond_attr, id, body
+                ))
+            }
         }
     }
 }
 
-/// Reads a file, returning `None` when it is missing or empty.
-/// Relative paths are resolved against the current working directory.
-fn read_non_empty(path: &Path) -> Result<Option<String>, std::io::Error> {
+/// Parses a Markdown file through `TenonMarkdown`, resolving relative paths
+/// against the current working directory. Returns `None` when the file is
+/// missing or its body is empty after frontmatter and comment stripping.
+fn parse_file_body(path: &Path) -> Result<Option<String>> {
     let resolved = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -88,11 +104,11 @@ fn read_non_empty(path: &Path) -> Result<Option<String>, std::io::Error> {
     if !resolved.exists() {
         return Ok(None);
     }
-    let content = std::fs::read_to_string(&resolved)?;
-    if content.is_empty() {
+    let document = TenonMarkdown::parse_file(&resolved)?;
+    if document.body.trim().is_empty() {
         Ok(None)
     } else {
-        Ok(Some(content))
+        Ok(Some(document.body))
     }
 }
 
@@ -113,7 +129,7 @@ impl Directive {
     ///
     /// Delegates to the source; the condition, when present, is emitted as an
     /// attribute on every produced tag.
-    pub fn resolve(&self) -> Result<String, std::io::Error> {
+    pub fn resolve(&self) -> Result<String> {
         self.source.resolve(self.condition.as_deref())
     }
 }
@@ -334,12 +350,13 @@ mod tests {
     }
 
     #[test]
-    fn resolve_file_skips_missing_and_empty_files() {
+    fn resolve_file_skips_missing_empty_and_comment_only_files() {
         let existing = write_temp_file("file_existing", "content");
         let empty = write_temp_file("file_empty", "");
+        let comment_only = write_temp_file("file_comment_only", "<!-- only a comment -->\n");
         let missing = std::env::temp_dir().join("tenon_directive_missing_nonexistent");
         let source = DirectiveSource::File {
-            paths: vec![missing, empty, existing.clone()],
+            paths: vec![missing, empty, comment_only, existing.clone()],
         };
         let resolved = source.resolve(None).unwrap();
         assert_eq!(
@@ -376,6 +393,37 @@ mod tests {
         assert_eq!(
             err.to_string(),
             format!("Preset file not found or empty: {}", missing.display())
+        );
+    }
+
+    #[test]
+    fn resolve_preset_file_errors_when_body_strips_to_empty() {
+        let comment_only = write_temp_file("preset_comment_only", "<!-- only a comment -->\n");
+        let source = DirectiveSource::Preset {
+            id: "X".into(),
+            content: PresetContent::File(comment_only.clone()),
+        };
+        let err = source.resolve(None).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("Preset file not found or empty: {}", comment_only.display())
+        );
+    }
+
+    #[test]
+    fn resolve_preset_file_parse_error_names_file_and_cause() {
+        let file = write_temp_file("preset_invalid_yaml", "---\ntitle: [broken\n---\nBody\n");
+        let source = DirectiveSource::Preset {
+            id: "X".into(),
+            content: PresetContent::File(file.clone()),
+        };
+        let err = source.resolve(None).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains(&file.display().to_string()), "{message}");
+        assert!(message.contains("invalid YAML frontmatter"), "{message}");
+        assert!(
+            message.contains("did not find expected ',' or ']'"),
+            "{message}"
         );
     }
 

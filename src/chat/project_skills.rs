@@ -350,7 +350,8 @@ mod tests {
         assert!(tool.description().contains("code_review: Review changes"));
         assert!(!tool.description().contains("Old body"));
 
-        let current = "---\r\nname: code-review\r\ndescription: Review changes\r\n---\r\n<!-- note -->\r\nNew body\r\n";
+        let current =
+            "---\r\nname: code-review\r\ndescription: Review changes\r\n---\r\nNew body\r\n";
         work.write(relative, current);
         let args = || UseChoreoArgs {
             choreo_id: "code_review".into(),
@@ -365,7 +366,10 @@ mod tests {
         assert_eq!(r#move, 1);
         assert_eq!(choreo.title, "Code Review");
         assert_eq!(choreo.moves.len(), 1);
-        assert_eq!(choreo.moves[0].instruction.resolve().unwrap(), current);
+        assert_eq!(
+            choreo.moves[0].instruction.resolve().unwrap(),
+            "New body\r\n"
+        );
 
         fs::remove_file(file).unwrap();
         tool.init_call(&mut context, args())

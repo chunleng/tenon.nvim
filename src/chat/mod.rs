@@ -471,11 +471,8 @@ mod tests {
                     .iter()
                     .all(|choreo| choreo.id != "review")
             );
-            std::fs::write(
-                ".agents/skills/review-files/SKILL.md",
-                "---\nname: \"review\"\ndescription: \"Review staged changes\"\n---\nNew instructions",
-            )
-            .unwrap();
+            let skill_source = "---\nname: \"review\"\ndescription: \"Review staged changes\"\n---\nNew instructions";
+            std::fs::write(".agents/skills/review-files/SKILL.md", skill_source).unwrap();
             assert_eq!(
                 enabled
                     .engine
@@ -516,7 +513,7 @@ mod tests {
             assert_eq!(active.choreo.id, "review");
             assert_eq!(
                 active.choreo.moves[0].instruction.resolve().unwrap(),
-                "---\nname: \"review\"\ndescription: \"Review staged changes\"\n---\nNew instructions"
+                "New instructions"
             );
 
             let mut agent = get_application_config().agents["enabled"].clone();

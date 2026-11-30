@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use crate::chat::{TenonChoreoLog, TenonToolLog};
-use crate::utils::plugin_path;
+use crate::utils::{markdown::TenonMarkdown, plugin_path};
 
 pub static CHOREO_BASE: OnceLock<std::path::PathBuf> = OnceLock::new();
 
@@ -49,17 +49,15 @@ pub enum Instruction {
 }
 
 impl Instruction {
-    /// Resolve the instruction to its final string content.
+    /// Resolve the instruction to its body content.
+    ///
+    /// Every source is parsed as Markdown through `TenonMarkdown`, so YAML frontmatter and HTML
+    /// comments are stripped from the returned body. `Text` and `File` bodies that strip to empty
+    /// resolve to an empty string; a project skill's `SKILL.md` must keep a non-empty body.
     pub fn resolve(&self) -> Result<String> {
         match self {
-            Instruction::Text(text) => Ok(text.clone()),
-            Instruction::File { file } => std::fs::read_to_string(file).map_err(|e| {
-                anyhow!(
-                    "Failed to read instruction file '{}': {}",
-                    file.display(),
-                    e
-                )
-            }),
+            Instruction::Text(text) => Ok(TenonMarkdown::parse(text)?.body),
+            Instruction::File { file } => Ok(TenonMarkdown::parse_file(file)?.body),
             Instruction::ProjectSkill { base_path } => {
                 let path = PathBuf::from(base_path.clone()).join("SKILL.md");
                 let read_error = |error| {
@@ -70,7 +68,16 @@ impl Instruction {
                         "Expected '{base_path}/SKILL.md' to be a regular file"
                     ));
                 }
-                std::fs::read_to_string(&path).map_err(read_error)
+                let source = std::fs::read_to_string(&path).map_err(read_error)?;
+                let document = TenonMarkdown::parse(&source).map_err(|error| {
+                    anyhow!("Failed to parse instruction file '{base_path}/SKILL.md': {error:#}")
+                })?;
+                if document.body.trim().is_empty() {
+                    return Err(anyhow!(
+                        "Expected '{base_path}/SKILL.md' to have a non-empty body"
+                    ));
+                }
+                Ok(document.body)
             }
         }
     }
@@ -205,8 +212,33 @@ pub struct Move {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::utils::path::TenonPath;
+
+    struct Workspace(PathBuf);
+
+    impl Workspace {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("tenon-choreo-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn write(&self, relative_path: &str, contents: impl AsRef<[u8]>) -> PathBuf {
+            let path = self.0.join(relative_path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, contents).unwrap();
+            path
+        }
+    }
+
+    impl Drop for Workspace {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn identifies_only_single_move_project_skills() {
@@ -230,5 +262,68 @@ mod tests {
         assert!(choreo.is_project_skill());
         choreo.moves.push(choreo.moves[0].clone());
         assert!(!choreo.is_project_skill());
+    }
+
+    #[test]
+    fn resolves_text_and_file_instructions_verbatim() {
+        let work = Workspace::new();
+
+        assert_eq!(
+            Instruction::Text("Step body\n".into()).resolve().unwrap(),
+            "Step body\n"
+        );
+        let file = work.write("move.md", "File body\n");
+        assert_eq!(Instruction::File { file }.resolve().unwrap(), "File body\n");
+    }
+
+    #[test]
+    fn file_instruction_parse_error_names_file_and_cause() {
+        let work = Workspace::new();
+        let file = work.write("invalid.md", "---\ntitle: [broken\n---\nBody\n");
+
+        let error = Instruction::File { file }
+            .resolve()
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("failed to parse Markdown file"), "{error}");
+        assert!(error.contains("invalid.md"), "{error}");
+        assert!(error.contains("invalid YAML frontmatter"), "{error}");
+        assert!(
+            error.contains("did not find expected ',' or ']'"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn resolves_project_skill_body_and_errors_on_invalid_skill_markdown() {
+        let work = Workspace::new();
+        let skill = Instruction::ProjectSkill {
+            base_path: TenonPath::new(".agents/skills/test", Some(&work.0)),
+        };
+        let relative = ".agents/skills/test/SKILL.md";
+
+        work.write(
+            relative,
+            "---\nname: test\ndescription: Test\n---\nRun the skill\n",
+        );
+        assert_eq!(skill.resolve().unwrap(), "Run the skill\n");
+
+        work.write(relative, "<!-- only a comment -->\n");
+        let error = skill.resolve().unwrap_err().to_string();
+        assert!(
+            error.contains("Expected './.agents/skills/test/SKILL.md' to have a non-empty body"),
+            "{error}"
+        );
+
+        work.write(relative, "---\nname: [broken\n---\nBody\n");
+        let error = skill.resolve().unwrap_err().to_string();
+        assert!(
+            error.contains("Failed to parse instruction file './.agents/skills/test/SKILL.md'"),
+            "{error}"
+        );
+        assert!(
+            error.contains("did not find expected ',' or ']'"),
+            "{error}"
+        );
     }
 }

@@ -2,32 +2,34 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use pulldown_cmark::{Event, MetadataBlockKind, Options, Parser, Tag};
 use serde_json::Value;
 
 #[derive(Debug)]
 pub struct TenonMarkdown {
     pub frontmatter: Value,
-
-    // TODO: remove unused after applying loading of Markdown using this utils for directive and
-    // choreo move instructions
-    #[warn(unused)]
     pub body: String,
 }
 
 impl TenonMarkdown {
-    pub fn parse_file(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
-        let source = fs::read_to_string(path)
-            .with_context(|| format!("failed to read Markdown file {}", path.display()))?;
-
-        let (frontmatter, body) = parse_frontmatter(&source)?;
+    pub fn parse(source: &str) -> Result<Self> {
+        let (frontmatter, body) = parse_frontmatter(source)?;
         let comment_ranges = find_comment_ranges(body);
         Ok(Self {
             frontmatter,
             body: remove_comments(body, &comment_ranges),
         })
+    }
+
+    pub fn parse_file(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let source = fs::read_to_string(path)
+            .with_context(|| format!("failed to read Markdown file {}", path.display()))?;
+        // with_context would hide the cause chain: consumers print parse
+        // errors with Display, which shows only the outermost message.
+        Self::parse(&source)
+            .map_err(|err| anyhow!("failed to parse Markdown file {}: {err:#}", path.display()))
     }
 }
 
@@ -285,7 +287,16 @@ mod tests {
         let invalid_utf8 = work.write("non-utf8.md", b"---\ntitle: valid\n---\nbody\xff");
         let missing = work.0.join("missing.md");
 
-        assert!(TenonMarkdown::parse_file(&invalid_yaml).is_err());
+        let error = TenonMarkdown::parse_file(&invalid_yaml)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("failed to parse Markdown file"), "{error}");
+        assert!(error.contains("invalid.md"), "{error}");
+        assert!(error.contains("invalid YAML frontmatter"), "{error}");
+        assert!(
+            error.contains("did not find expected ',' or ']'"),
+            "{error}"
+        );
         assert!(TenonMarkdown::parse_file(&invalid_utf8).is_err());
         assert!(TenonMarkdown::parse_file(&missing).is_err());
     }
