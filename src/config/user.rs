@@ -15,8 +15,8 @@ use crate::{
 #[serde(deny_unknown_fields)]
 pub struct TenonUserConfig {
     pub connectors: Option<HashMap<String, ProviderConfig>>,
-    pub agents: Option<HashMap<String, TenonAgentConfig>>,
-    pub models: Option<HashMap<String, ModelConfig>>,
+    pub agent: Option<AgentUserConfig>,
+    pub model: Option<ModelUserConfig>,
     pub tools: Option<ToolsUserConfig>,
     pub directory: Option<String>,
     pub title: Option<TitleUserConfig>,
@@ -96,6 +96,7 @@ pub struct ReadImageUserConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TenonAgentConfig {
     model: Model,
     #[serde(default)]
@@ -103,11 +104,29 @@ pub struct TenonAgentConfig {
     #[serde(default)]
     tool_names: Vec<String>,
     #[serde(default)]
-    default: bool,
-    #[serde(default)]
     choreos: Vec<String>,
     #[serde(default)]
     project_skills: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentUserConfig {
+    pub definitions: HashMap<String, TenonAgentConfig>,
+    pub default: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelUserConfig {
+    pub definitions: HashMap<String, ModelConfig>,
+    pub default: ModelDefaultConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelDefaultConfig {
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -210,76 +229,75 @@ impl TryFrom<TenonUserConfig> for TenonConfig {
         let mut conf = TenonConfig {
             connectors: HashMap::new(),
             agents: HashMap::new(),
-            default_agent: String::new(),
+            default_agent: "associate".to_string(),
             models: HashMap::new(),
             tools: ToolsConfig::default(),
             directory: ".tenon".to_string(),
             title: TitleConfig::default(),
             hooks: vec![],
         };
-        let mut default_agent = None;
 
         if let Some(connectors) = value.connectors {
             conf.connectors = connectors;
         }
-        if let Some(models) = value.models {
-            conf.models = models
-                .into_iter()
-                .map(
-                    |(name, m)| -> Result<(String, SupportedModels), nvim_oxi::Error> {
-                        let provider_config: &ProviderConfig = conf
-                            .connectors
-                            .get(&m.connector)
-                            .ok_or(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
-                                msg: format!("models.{}: unknown connector: {}", name, m.connector),
-                            }))?;
-                        Ok((
-                            name,
-                            SupportedModels {
-                                connector_name: m.connector.clone(),
-                                config: provider_config.to_owned(),
-                                model_name: m.name,
-                                parameters: m.default_parameters,
-                                vision: m.vision,
-                            },
-                        ))
-                    },
-                )
-                .collect::<Result<HashMap<_, _>, _>>()?;
-        }
+        let model = value.model.ok_or_else(|| {
+            nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+                msg: "no models configured: define models in `model.definitions` and set `model.default.text`"
+                    .to_string(),
+            })
+        })?;
+        conf.models = model
+            .definitions
+            .into_iter()
+            .map(
+                |(name, m)| -> Result<(String, SupportedModels), nvim_oxi::Error> {
+                    let provider_config: &ProviderConfig = conf
+                        .connectors
+                        .get(&m.connector)
+                        .ok_or(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+                            msg: format!(
+                                "model.definitions.{}: unknown connector: {}",
+                                name, m.connector
+                            ),
+                        }))?;
+                    Ok((
+                        name,
+                        SupportedModels {
+                            connector_name: m.connector.clone(),
+                            config: provider_config.to_owned(),
+                            model_name: m.name,
+                            parameters: m.default_parameters,
+                            vision: m.vision,
+                        },
+                    ))
+                },
+            )
+            .collect::<Result<HashMap<_, _>, _>>()?;
+        let default_model = conf.models.get(&model.default.text).ok_or_else(|| {
+            nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+                msg: format!("model.default.text: unknown model: {}", model.default.text),
+            })
+        })?;
 
-        if let Some(agents) = value.agents {
-            if agents.is_empty() {
-                return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
-                    msg: "agents: cannot be empty".to_string(),
-                }));
-            }
-            conf.agents = agents
+        if let Some(agent) = value.agent {
+            conf.agents = agent
+                .definitions
                 .into_iter()
                 .map(|(k, v)| -> Result<_, nvim_oxi::Error> {
+                    if k == "associate" {
+                        return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+                            msg: format!("agent.definitions.{}: reserved agent name", k),
+                        }));
+                    }
                     let model =
                         conf.models
                             .get(&v.model.id)
                             .ok_or(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
-                                msg: format!("agents.{}: unknown model: {}", k, v.model.id),
+                                msg: format!(
+                                    "agent.definitions.{}: unknown model: {}",
+                                    k, v.model.id
+                                ),
                             }))?;
-                    if v.default {
-                        match &default_agent {
-                            Some(agent) => {
-                                return Err(nvim_oxi::Error::Deserialize(
-                                    DeserializeError::Custom {
-                                        msg: format!(
-                                            "agents.{}: more than one default agents found: {} and {}",
-                                            k, agent, k
-                                        ),
-                                    },
-                                ));
-                            }
-                            None => {
-                                default_agent = Some(k.to_string());
-                            }
-                        }
-                    }
                     let directives = v
                         .directive
                         .into_iter()
@@ -287,7 +305,7 @@ impl TryFrom<TenonUserConfig> for TenonConfig {
                         .map(|(i, d)| {
                             Directive::try_from(d).map_err(|e| {
                                 nvim_oxi::Error::Deserialize(DeserializeError::Custom {
-                                    msg: format!("agents.{}.directive[{}]: {}", k, i, e),
+                                    msg: format!("agent.definitions.{}.directive[{}]: {}", k, i, e),
                                 })
                             })
                         })
@@ -309,14 +327,28 @@ impl TryFrom<TenonUserConfig> for TenonConfig {
                     ))
                 })
                 .collect::<Result<HashMap<_, _>, _>>()?;
-            match default_agent {
-                Some(x) => conf.default_agent = x,
-                None => {
-                    return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
-                        msg: "agents: at least one agent needs to be set as default".to_string(),
-                    }));
-                }
+            if let Some(default) = agent.default {
+                conf.default_agent = default;
             }
+        }
+
+        // The built-in associate role is always present, so the default agent
+        // resolves even without an `agent` category. Its directives stay
+        // empty: the Tenon constitution is injected at engine level.
+        conf.agents.insert(
+            "associate".to_string(),
+            TenonAgent::new(
+                SelectedModel::select(model.default.text, default_model),
+                vec![],
+                &[] as &[&str],
+                vec![],
+                false,
+            ),
+        );
+        if !conf.agents.contains_key(&conf.default_agent) {
+            return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+                msg: format!("agent.default: unknown agent: {}", conf.default_agent),
+            }));
         }
 
         if let Some(tools) = value.tools {
@@ -427,17 +459,6 @@ impl TryFrom<TenonUserConfig> for TenonConfig {
                 .collect::<Result<Vec<_>, _>>()?;
         }
 
-        if conf.models.is_empty() {
-            return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
-                msg: "no models configured: define at least one model in `models`".to_string(),
-            }));
-        }
-        if conf.agents.is_empty() {
-            return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
-                msg: "no agents configured: define at least one agent in `agents`".to_string(),
-            }));
-        }
-
         Ok(conf)
     }
 }
@@ -465,8 +486,8 @@ mod tests {
             },
         );
 
-        let mut models = HashMap::new();
-        models.insert(
+        let mut definitions = HashMap::new();
+        definitions.insert(
             "fast".to_string(),
             ModelConfig {
                 connector: "ollama".to_string(),
@@ -476,14 +497,13 @@ mod tests {
             },
         );
 
-        let mut agents = HashMap::new();
-        agents.insert(
+        let mut agent_definitions = HashMap::new();
+        agent_definitions.insert(
             "main".to_string(),
             TenonAgentConfig {
                 model: model_ref("fast"),
                 directive: vec![],
                 tool_names: vec![],
-                default: true,
                 choreos: vec![],
                 project_skills: false,
             },
@@ -491,12 +511,38 @@ mod tests {
 
         TenonUserConfig {
             connectors: Some(connectors),
-            agents: Some(agents),
-            models: Some(models),
+            agent: Some(agent_category(agent_definitions, Some("main"))),
+            model: Some(model_category(definitions, "fast")),
             tools: None,
             directory: None,
             title: None,
             hooks: None,
+        }
+    }
+
+    /// A `model` config category over the given definitions, with
+    /// `default_text` naming the default model.
+    fn model_category(
+        definitions: HashMap<String, ModelConfig>,
+        default_text: &str,
+    ) -> ModelUserConfig {
+        ModelUserConfig {
+            definitions,
+            default: ModelDefaultConfig {
+                text: default_text.to_string(),
+            },
+        }
+    }
+
+    /// An `agent` config category over the given definitions, with `default`
+    /// naming the default agent (None: the built-in associate default).
+    fn agent_category(
+        definitions: HashMap<String, TenonAgentConfig>,
+        default: Option<&str>,
+    ) -> AgentUserConfig {
+        AgentUserConfig {
+            definitions,
+            default: default.map(|d| d.to_string()),
         }
     }
 
@@ -579,7 +625,7 @@ mod tests {
         );
 
         let mut config = complete_config();
-        config.models = Some(models);
+        config.model = Some(model_category(models, "fast"));
 
         let result = TenonConfig::try_from(config).unwrap();
         assert_eq!(result.models.len(), 2);
@@ -611,11 +657,12 @@ mod tests {
         );
 
         let mut config = complete_config();
-        config.models = Some(models);
+        config.model = Some(model_category(models, "vision"));
         config
-            .agents
+            .agent
             .as_mut()
             .unwrap()
+            .definitions
             .get_mut("main")
             .unwrap()
             .model = model_ref("vision");
@@ -632,11 +679,32 @@ mod tests {
     }
 
     #[test]
+    fn model_category_rejects_old_top_level_models_key() {
+        let result = serde_json::from_str::<TenonUserConfig>(
+            r#"{"models": {"fast": {"connector": "local", "name": "llama3"}}}"#,
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn model_category_requires_default_and_text() {
+        let missing_default = serde_json::from_str::<TenonUserConfig>(
+            r#"{"model": {"definitions": {"fast": {"connector": "local", "name": "llama3"}}}}"#,
+        );
+        assert!(missing_default.is_err());
+
+        let missing_text = serde_json::from_str::<TenonUserConfig>(
+            r#"{"model": {"definitions": {"fast": {"connector": "local", "name": "llama3"}}, "default": {}}}"#,
+        );
+        assert!(missing_text.is_err());
+    }
+
+    #[test]
     fn try_from_models_error_on_unknown_connector() {
         let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
 
-        let mut models = HashMap::new();
-        models.insert(
+        let mut definitions = HashMap::new();
+        definitions.insert(
             "bad".to_string(),
             ModelConfig {
                 connector: "nonexistent".to_string(),
@@ -648,32 +716,48 @@ mod tests {
 
         let config = TenonUserConfig {
             connectors: None,
-            agents: None,
-            models: Some(models),
+            agent: None,
+            model: Some(model_category(definitions, "bad")),
             tools: None,
             directory: None,
             title: None,
             hooks: None,
         };
 
-        let result = TenonConfig::try_from(config);
-        assert!(result.is_err());
+        let err = TenonConfig::try_from(config).err().expect("should reject");
+        assert!(
+            err.to_string()
+                .contains("model.definitions.bad: unknown connector: nonexistent"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn try_from_models_error_on_unknown_default_text() {
+        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
+        let mut config = complete_config();
+        config.model.as_mut().unwrap().default.text = "smart".to_string();
+
+        let err = TenonConfig::try_from(config).err().expect("should reject");
+        assert!(
+            err.to_string()
+                .contains("model.default.text: unknown model: smart"),
+            "got: {err}"
+        );
     }
 
     #[test]
     fn project_skills_defaults_off_and_propagates_opt_in() {
         for (json, expected) in [
-            (r#"{"model":{"id":"fast"},"default":true}"#, false),
-            (
-                r#"{"model":{"id":"fast"},"default":true,"project_skills":true}"#,
-                true,
-            ),
+            (r#"{"model":{"id":"fast"}}"#, false),
+            (r#"{"model":{"id":"fast"},"project_skills":true}"#, true),
         ] {
             let mut config = complete_config();
             config
-                .agents
+                .agent
                 .as_mut()
                 .unwrap()
+                .definitions
                 .insert("main".into(), serde_json::from_str(json).unwrap());
             let result = TenonConfig::try_from(config).unwrap();
             assert_eq!(result.agents["main"].project_skills, expected);
@@ -684,10 +768,16 @@ mod tests {
     fn choreos_config_key_deserializes() {
         // The user-facing Lua config key for per-agent choreos is "choreos".
         let config: TenonUserConfig = serde_json::from_str(
-            r#"{"agents":{"main":{"model":{"id":"fast"},"choreos":["implement_code_together"]}}}"#,
+            r#"{"agent":{"definitions":{"main":{"model":{"id":"fast"},"choreos":["implement_code_together"]}},"default":"main"}}"#,
         )
         .unwrap();
-        let agent = config.agents.as_ref().unwrap().get("main").unwrap();
+        let agent = config
+            .agent
+            .as_ref()
+            .unwrap()
+            .definitions
+            .get("main")
+            .unwrap();
         assert_eq!(agent.choreos, vec!["implement_code_together".to_string()]);
     }
 
@@ -717,14 +807,13 @@ mod tests {
             },
         );
 
-        let mut agents = HashMap::new();
-        agents.insert(
+        let mut agent_definitions = HashMap::new();
+        agent_definitions.insert(
             "main".to_string(),
             TenonAgentConfig {
                 model: model_ref("fast"),
                 directive: vec![],
                 tool_names: vec![],
-                default: true,
                 choreos: vec![],
                 project_skills: false,
             },
@@ -732,8 +821,8 @@ mod tests {
 
         let config = TenonUserConfig {
             connectors: Some(connectors),
-            agents: Some(agents),
-            models: Some(models),
+            agent: Some(agent_category(agent_definitions, Some("main"))),
+            model: Some(model_category(models, "fast")),
             tools: None,
             directory: None,
             title: None,
@@ -755,33 +844,20 @@ mod tests {
     fn try_from_agent_error_on_unknown_model() {
         let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
 
-        let mut agents = HashMap::new();
-        agents.insert(
-            "main".to_string(),
-            TenonAgentConfig {
-                model: model_ref("nonexistent"),
-                directive: vec![],
-                tool_names: vec![],
-                default: true,
-                choreos: vec![],
-                project_skills: false,
-            },
-        );
-
-        let config = TenonUserConfig {
-            connectors: None,
-            agents: Some(agents),
-            models: None,
-            tools: None,
-            directory: None,
-            title: None,
-            hooks: None,
-        };
+        let mut config = complete_config();
+        config
+            .agent
+            .as_mut()
+            .unwrap()
+            .definitions
+            .get_mut("main")
+            .unwrap()
+            .model = model_ref("nonexistent");
 
         let err = TenonConfig::try_from(config).err().expect("should reject");
         assert!(
             err.to_string()
-                .contains("agents.main: unknown model: nonexistent"),
+                .contains("agent.definitions.main: unknown model: nonexistent"),
             "got: {err}"
         );
     }
@@ -792,9 +868,10 @@ mod tests {
 
         let mut config = complete_config();
         config
-            .agents
+            .agent
             .as_mut()
             .unwrap()
+            .definitions
             .get_mut("main")
             .unwrap()
             .directive = vec![
@@ -822,8 +899,9 @@ mod tests {
 
         let err = TenonConfig::try_from(config).err().expect("should reject");
         assert!(
-            err.to_string()
-                .contains("agents.main.directive[2]: System directive 'Does Not Exist' not found"),
+            err.to_string().contains(
+                "agent.definitions.main.directive[2]: System directive 'Does Not Exist' not found"
+            ),
             "got: {err}"
         );
     }
@@ -832,19 +910,103 @@ mod tests {
     fn try_from_rejects_config_with_no_models() {
         let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut config = complete_config();
-        config.models = None;
-        config.agents = None;
+        config.model = None;
+        config.agent = None;
         let err = TenonConfig::try_from(config).err().expect("should reject");
-        assert!(err.to_string().contains("no models"), "got: {err}");
+        assert!(
+            err.to_string().contains(
+                "no models configured: define models in `model.definitions` and set `model.default.text`"
+            ),
+            "got: {err}"
+        );
     }
 
     #[test]
-    fn try_from_rejects_config_with_no_agents() {
+    fn try_from_minimal_config_materializes_associate() {
         let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut config = complete_config();
-        config.agents = None;
+        config.agent = None;
+        config
+            .model
+            .as_mut()
+            .unwrap()
+            .definitions
+            .get_mut("fast")
+            .unwrap()
+            .default_parameters
+            .insert("temperature".to_string(), serde_json::json!(0.7));
+
+        let result = TenonConfig::try_from(config).unwrap();
+        assert_eq!(result.default_agent, "associate");
+        let associate = result.agents.get("associate").unwrap();
+        // The model is model.default.text, resolved from its definition.
+        assert_eq!(associate.model.id, "fast");
+        assert_eq!(
+            associate.model.parameters.get("temperature").unwrap(),
+            &serde_json::json!(0.7)
+        );
+        assert!(associate.tool_names.is_empty());
+        assert!(associate.choreos.is_empty());
+        assert!(associate.directive.is_empty());
+    }
+
+    #[test]
+    fn try_from_agent_default_associate_fallback() {
+        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
+        for default in [None, Some("associate")] {
+            let mut config = complete_config();
+            config.agent.as_mut().unwrap().default = default.map(|d| d.to_string());
+            let result = TenonConfig::try_from(config).unwrap();
+            assert_eq!(result.default_agent, "associate");
+            assert!(result.agents.contains_key("main"));
+            assert!(result.agents.contains_key("associate"));
+        }
+    }
+
+    #[test]
+    fn try_from_agent_error_on_reserved_associate_name() {
+        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
+        let mut config = complete_config();
+        config.agent.as_mut().unwrap().definitions.insert(
+            "associate".into(),
+            serde_json::from_str(r#"{"model":{"id":"fast"}}"#).unwrap(),
+        );
         let err = TenonConfig::try_from(config).err().expect("should reject");
-        assert!(err.to_string().contains("no agents"), "got: {err}");
+        assert!(
+            err.to_string()
+                .contains("agent.definitions.associate: reserved agent name"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn agent_category_rejects_old_top_level_agents_key() {
+        let result = serde_json::from_str::<TenonUserConfig>(
+            r#"{"agents": {"main": {"model": {"id": "fast"}}}}"#,
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn agent_definition_rejects_old_default_field() {
+        let result = serde_json::from_str::<TenonUserConfig>(
+            r#"{"agent": {"definitions": {"main": {"model": {"id": "fast"}, "default": true}}, "default": "main"}}"#,
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn try_from_agent_error_on_unknown_default() {
+        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
+        let mut config = complete_config();
+        config.agent.as_mut().unwrap().default = Some("worker".to_string());
+
+        let err = TenonConfig::try_from(config).err().expect("should reject");
+        assert!(
+            err.to_string()
+                .contains("agent.default: unknown agent: worker"),
+            "got: {err}"
+        );
     }
 
     #[test]
@@ -882,7 +1044,7 @@ mod tests {
         };
 
         let mut config = complete_config();
-        config.models = Some(models);
+        config.model = Some(model_category(models, "fast"));
         config.tools = Some(tools);
         config.title = Some(title);
 
@@ -932,7 +1094,7 @@ mod tests {
         };
 
         let mut config = complete_config();
-        config.models = Some(models);
+        config.model = Some(model_category(models, "fast"));
         config.tools = Some(tools);
 
         let result = TenonConfig::try_from(config).unwrap();
@@ -1012,44 +1174,16 @@ mod tests {
     #[test]
     fn try_from_tools_error_on_non_vision_read_image_fallback() {
         let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-        let mut connectors = HashMap::new();
-        connectors.insert(
-            "ollama".to_string(),
-            ProviderConfig {
-                kind: ProviderKind::Ollama(Default::default()),
-                parameters: HashMap::new(),
-            },
-        );
 
-        let mut models = HashMap::new();
-        models.insert(
-            "fast".to_string(),
-            ModelConfig {
-                connector: "ollama".to_string(),
-                name: "llama3".to_string(),
-                default_parameters: serde_json::Map::new(),
-                vision: false,
-            },
-        );
-
-        let mut tools = ToolsUserConfig {
+        let mut config = complete_config();
+        config.tools = Some(ToolsUserConfig {
             fetch_webpage: None,
             read_image: Some(ReadImageUserConfig {
                 fallback_model: Some(model_ref("nonexistent")),
             }),
             run_command: None,
             web_search: None,
-        };
-
-        let config = TenonUserConfig {
-            connectors: Some(connectors.clone()),
-            agents: None,
-            models: Some(models.clone()),
-            tools: Some(tools.clone()),
-            directory: None,
-            title: None,
-            hooks: None,
-        };
+        });
         let err = TenonConfig::try_from(config).err().expect("should reject");
         assert!(
             err.to_string()
@@ -1057,18 +1191,15 @@ mod tests {
             "got: {err}"
         );
 
-        tools.read_image = Some(ReadImageUserConfig {
-            fallback_model: Some(model_ref("fast")),
+        let mut config = complete_config();
+        config.tools = Some(ToolsUserConfig {
+            fetch_webpage: None,
+            read_image: Some(ReadImageUserConfig {
+                fallback_model: Some(model_ref("fast")),
+            }),
+            run_command: None,
+            web_search: None,
         });
-        let config = TenonUserConfig {
-            connectors: Some(connectors),
-            agents: None,
-            models: Some(models),
-            tools: Some(tools),
-            directory: None,
-            title: None,
-            hooks: None,
-        };
         let err = TenonConfig::try_from(config).err().expect("should reject");
         assert!(
             err.to_string()
@@ -1081,24 +1212,15 @@ mod tests {
     fn try_from_tools_error_on_unknown_model() {
         let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
 
-        let tools = ToolsUserConfig {
+        let mut config = complete_config();
+        config.tools = Some(ToolsUserConfig {
             fetch_webpage: Some(FetchWebpageUserConfig {
                 model: Some(model_ref("nonexistent")),
             }),
             read_image: None,
             run_command: None,
             web_search: None,
-        };
-
-        let config = TenonUserConfig {
-            connectors: None,
-            agents: None,
-            models: None,
-            tools: Some(tools),
-            directory: None,
-            title: None,
-            hooks: None,
-        };
+        });
 
         let err = TenonConfig::try_from(config).err().expect("should reject");
         assert!(

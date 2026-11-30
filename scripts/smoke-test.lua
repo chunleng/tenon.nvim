@@ -39,17 +39,18 @@ local function assert_eq(actual, expected, msg)
     end
 end
 
--- Minimal valid config: one ollama connector, one model, one default agent.
+-- Minimal valid config: one ollama connector, one model. No agent category:
+-- the built-in associate role is the default agent.
 local function valid_config()
     return {
         connectors = {
             local_ollama = { type = "ollama" },
         },
-        models = {
-            fast = { connector = "local_ollama", name = "llama3" },
-        },
-        agents = {
-            main = { model = { id = "fast" }, default = true },
+        model = {
+            definitions = {
+                fast = { connector = "local_ollama", name = "llama3" },
+            },
+            default = { text = "fast" },
         },
     }
 end
@@ -119,8 +120,9 @@ elseif phase == "gate-closed" then
     end)
 elseif phase == "setup-error" then
     check("setup() with an invalid config notifies and returns nil", function()
-        -- Agent references a model that is not in the models registry; this is
-        -- invalid under current validation, independent of empty-list rules.
+        -- model.default.text references a model that is not in
+        -- model.definitions; invalid under current validation, independent of
+        -- empty-list rules.
         local notifications = {}
         local real_notify = vim.notify
         vim.notify = function(msg, level)
@@ -128,8 +130,14 @@ elseif phase == "setup-error" then
         end
         local ok, ret = pcall(function()
             return require("tenon").setup({
-                agents = {
-                    main = { model = { id = "nonexistent" }, default = true },
+                connectors = {
+                    local_ollama = { type = "ollama" },
+                },
+                model = {
+                    definitions = {
+                        fast = { connector = "local_ollama", name = "llama3" },
+                    },
+                    default = { text = "nonexistent" },
                 },
             })
         end)

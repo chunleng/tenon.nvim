@@ -27,8 +27,11 @@ fn startup_discovers_skills_only_for_enabled_agents() -> Result<(), nvim_oxi::ml
         runtime::write_skill(".claude/skills", "review", "Lower priority", "");
         std::fs::rename(".claude/skills/review", ".claude/skills/old-review").unwrap();
         runtime::configure_agents(serde_json::json!({
-                "disabled": {"model": {"id": "fast"}, "default": true},
+            "definitions": {
+                "disabled": {"model": {"id": "fast"}},
                 "enabled": {"model": {"id": "fast"}, "project_skills": true}
+            },
+            "default": "disabled"
         }));
 
         let disabled = ChatSession::with_agent_name("disabled".into()).unwrap();
@@ -190,7 +193,10 @@ fn restoring_skill_with_missing_file_warns_and_ends() -> Result<(), nvim_oxi::ml
         let nvim = runtime::NeovimTestSession::new();
         runtime::write_skill(".agents/skills", "review", "Review changes", "Private body");
         runtime::configure_agents(serde_json::json!({
-            "enabled": {"model": {"id": "fast"}, "default": true, "project_skills": true}
+            "definitions": {
+                "enabled": {"model": {"id": "fast"}, "project_skills": true}
+            },
+            "default": "enabled"
         }));
         let mut session = ChatSession::with_agent_name("enabled".into()).unwrap();
         activate_skill(&mut session, "review");
@@ -223,8 +229,11 @@ fn switching_agents_updates_available_skill_choreos() -> Result<(), nvim_oxi::ml
         let _nvim = runtime::NeovimTestSession::new();
         runtime::write_skill(".claude/skills", "review", "Review staged changes", "");
         runtime::configure_agents(serde_json::json!({
-                "disabled": {"model": {"id": "fast"}, "default": true},
+            "definitions": {
+                "disabled": {"model": {"id": "fast"}},
                 "enabled": {"model": {"id": "fast"}, "project_skills": true}
+            },
+            "default": "disabled"
         }));
 
         let mut session = ChatSession::with_agent_name("disabled".into()).unwrap();

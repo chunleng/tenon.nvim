@@ -72,22 +72,28 @@ mod tests {
                 "tool_names",
                 Object::from(Array::from_iter(Vec::<Object>::new())),
             ),
-            ("default", Object::from(true)),
             (
                 "choreos",
                 Object::from(Array::from_iter(Vec::<Object>::new())),
             ),
         ]);
-        let conf = Dictionary::from_iter([(
-            "agents",
-            Object::from(Dictionary::from_iter([("main", Object::from(agent))])),
-        )]);
+        let agent_category = Dictionary::from_iter([
+            (
+                "definitions",
+                Object::from(Dictionary::from_iter([("main", Object::from(agent))])),
+            ),
+            ("default", Object::from("main")),
+        ]);
+        let conf = Dictionary::from_iter([("agent", Object::from(agent_category))]);
 
         let err = deserialize_user_config(Object::from(conf))
             .err()
-            .expect("invalid type for agents.main.model should reject");
+            .expect("invalid type for agent.definitions.main.model should reject");
 
-        assert!(err.to_string().contains("agents.main.model"), "got: {err}");
+        assert!(
+            err.to_string().contains("agent.definitions.main.model"),
+            "got: {err}"
+        );
     }
 
     #[test]
@@ -102,17 +108,90 @@ mod tests {
                 Object::from(Array::from_iter([Object::from(Dictionary::new())])),
             ),
         ]);
-        let conf = Dictionary::from_iter([(
-            "agents",
-            Object::from(Dictionary::from_iter([("main", Object::from(agent))])),
-        )]);
+        let agent_category = Dictionary::from_iter([
+            (
+                "definitions",
+                Object::from(Dictionary::from_iter([("main", Object::from(agent))])),
+            ),
+            ("default", Object::from("main")),
+        ]);
+        let conf = Dictionary::from_iter([("agent", Object::from(agent_category))]);
 
         let err = deserialize_user_config(Object::from(conf))
             .err()
             .expect("empty dictionary as a directive element should reject");
 
         assert!(
-            err.to_string().contains("agents.main.directive[0]"),
+            err.to_string()
+                .contains("agent.definitions.main.directive[0]"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn deserialize_error_names_missing_model_default_fields() {
+        let definitions = Dictionary::from_iter([(
+            "fast",
+            Object::from(Dictionary::from_iter([
+                ("connector", Object::from("local")),
+                ("name", Object::from("llama3")),
+            ])),
+        )]);
+        let model = Dictionary::from_iter([("definitions", Object::from(definitions))]);
+        let conf = Dictionary::from_iter([("model", Object::from(model))]);
+
+        let err = deserialize_user_config(Object::from(conf))
+            .err()
+            .expect("model category missing `default` should reject");
+        assert!(
+            err.to_string().contains("model: missing field 'default'"),
+            "got: {err}"
+        );
+
+        let model = Dictionary::from_iter([
+            ("definitions", Object::from(Dictionary::new())),
+            ("default", Object::from(Dictionary::new())),
+        ]);
+        let conf = Dictionary::from_iter([("model", Object::from(model))]);
+
+        let err = deserialize_user_config(Object::from(conf))
+            .err()
+            .expect("model.default missing `text` should reject");
+        assert!(
+            err.to_string()
+                .contains("model.default: missing field 'text'"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn deserialize_agent_category_without_default_succeeds() {
+        let definitions = Dictionary::from_iter([(
+            "main",
+            Object::from(Dictionary::from_iter([(
+                "model",
+                Object::from(Dictionary::from_iter([("id", Object::from("fast"))])),
+            )])),
+        )]);
+        let agent = Dictionary::from_iter([("definitions", Object::from(definitions))]);
+        let conf = Dictionary::from_iter([("agent", Object::from(agent))]);
+
+        let parsed = deserialize_user_config(Object::from(conf))
+            .expect("agent category without `default` deserializes: default is optional");
+        assert!(parsed.agent.unwrap().default.is_none());
+    }
+
+    #[test]
+    fn deserialize_error_names_missing_agent_category_fields() {
+        let agent = Dictionary::from_iter([("default", Object::from("main"))]);
+        let conf = Dictionary::from_iter([("agent", Object::from(agent))]);
+
+        let err = deserialize_user_config(Object::from(conf))
+            .err()
+            .expect("agent category missing `definitions` should reject");
+        assert!(
+            err.to_string()
+                .contains("agent: missing field 'definitions'"),
             "got: {err}"
         );
     }
