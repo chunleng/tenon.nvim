@@ -4,7 +4,7 @@ Consider the edit against the full scope.
 - Tool → the tool's entire definition
 
 ## Decision Test
-Run each clause in the scope against the test. First match wins.
+On every decision to change the prompt (adding, editing, removing, or reordering), run each clause in the scope against the test. First match wins.
 
 - Is the clause a duplicate of another clause in the scope? → delete
 - Does the clause say the same thing in other words (including negated twin like "fast and not slow") of another clause in the scope? → delete
