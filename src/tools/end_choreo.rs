@@ -162,9 +162,6 @@ mod tests {
     use std::collections::HashMap;
 
     fn test_tool() -> (EndChoreo, Arc<RwLock<Option<ActiveChoreo>>>) {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();
         let active = Arc::new(RwLock::new(Some(ActiveChoreo {

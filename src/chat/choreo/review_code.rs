@@ -1,4 +1,4 @@
-use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction, choreo_path};
+use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 
 pub fn choreo() -> Choreo {
     Choreo {
@@ -7,9 +7,9 @@ pub fn choreo() -> Choreo {
         moves: vec![
             Move {
                 title: "Setup Diff Source".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("review_code/1_setup_diff_source.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/review_code/1_setup_diff_source.md").into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: None,
@@ -18,9 +18,9 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Generate Findings".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("review_code/2_generate_findings.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/review_code/2_generate_findings.md").into(),
+                ),
                 goto_instructions: vec![
                     MoveGotoInstruction {
                         to: GotoMove::EndChoreo,
@@ -38,9 +38,9 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Filter & Report".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("review_code/3_filter_and_report.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/review_code/3_filter_and_report.md").into(),
+                ),
                 goto_instructions: vec![
                     MoveGotoInstruction {
                         to: GotoMove::Move(2),

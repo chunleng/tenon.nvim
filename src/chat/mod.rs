@@ -372,9 +372,6 @@ mod tests {
             return;
         }
 
-        crate::utils::PLUGIN_ROOT
-            .set(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")))
-            .ok();
         let mut config = TenonConfig::default();
         let disabled = config.agents[&config.default_agent].clone();
         let mut enabled = disabled.clone();
@@ -1129,10 +1126,6 @@ mod tests {
 
     #[test]
     fn push_pending_action_fires_needs_attention_hook_once() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let dir = std::env::temp_dir().join(format!("tenon_pending_hook_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1174,9 +1167,6 @@ mod tests {
 
     #[test]
     fn test_active_choreo_memory() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();
         let active = ActiveChoreo::new(choreo, 1);

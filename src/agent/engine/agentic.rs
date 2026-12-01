@@ -19,7 +19,7 @@ use crate::chat::{
     TenonToolLog, WorkQueue,
 };
 use crate::clients::SelectedModel;
-use crate::directive::{Directive, DirectiveSource, PresetContent, directive_path};
+use crate::directive::{Directive, tenon_constitution};
 use crate::tools::{AskQuestion, TenonTool, resolve_tools};
 use crate::utils::GLOBAL_EXECUTION_HANDLER;
 use rig::agent::Agent;
@@ -319,13 +319,7 @@ impl AgenticStreamEngine {
     }
 
     fn build_chat_adapter(&mut self) -> Agent {
-        let mut combined = vec![Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Tenon Constitution".into(),
-                content: PresetContent::File(directive_path("tenon_constitution.md")),
-            },
-        }];
+        let mut combined = vec![tenon_constitution()];
         combined.extend(self.directive.iter().cloned());
 
         // System tools must be resolved first
@@ -701,6 +695,28 @@ mod tests {
         assert!(adapter_names.contains(&"edit_file".to_string()));
     }
 
+    #[tokio::test]
+    async fn default_preamble_uses_registered_constitution() {
+        let _override = register_models(vec![("test", test_model(false))]);
+        let mut engine = AgenticStreamEngine::new(
+            SelectedModel::new("test"),
+            vec![],
+            vec![],
+            vec![],
+            ToolContext::new(),
+        );
+        let registered = crate::get_directive_registry()["Tenon Constitution"]
+            .resolve()
+            .unwrap();
+
+        let agent = engine.build_chat_adapter();
+
+        assert_eq!(
+            agent.run_spec().preamble.as_deref(),
+            Some(registered.as_str())
+        );
+    }
+
     async fn agent_tool_names(engine: &mut AgenticStreamEngine) -> Vec<String> {
         let defs = engine
             .build_chat_adapter()
@@ -749,9 +765,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_non_vision_model_enables_read_image_with_fallback_model() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
         let mut config = crate::config::TenonConfig::default();
         config.models.insert("test".to_string(), test_model(false));
         config.tools.read_image.fallback_model =
@@ -814,9 +827,6 @@ mod tests {
 
     #[test]
     fn test_load_reconstructs_active_choreo_from_logs() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
         // SelectedModel::new resolves the definition from the registry.
         let _override = register_models(vec![("test", test_model(false))]);
 
@@ -1083,9 +1093,6 @@ mod tests {
 
     #[tokio::test]
     async fn mid_stream_failure_is_retried_with_complete_response() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().expect("test cwd"))
-            .ok();
         let body = concat!(
             "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"Hello \"},\"done\":false}\n",
             "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"world\"},\"done\":false}\n",
@@ -1144,9 +1151,6 @@ mod tests {
 
     #[tokio::test]
     async fn completion_call_marks_last_assistant_message_complete() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().expect("test cwd"))
-            .ok();
         // The trailing ":" starts a line, so the keyword filter holds it until the
         // CompletionCall flush.
         let body = concat!(
@@ -1231,9 +1235,6 @@ mod tests {
 
     #[tokio::test]
     async fn persistent_mid_stream_failure_is_bounded_and_surfaces_error() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().expect("test cwd"))
-            .ok();
         let body = concat!(
             "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"Hello \"},\"done\":false}\n",
             "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"world\"},\"done\":false}\n",
@@ -1323,9 +1324,6 @@ mod tests {
     }
 
     async fn engine_streaming(body: &'static str) -> AgenticStreamEngine {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().expect("test cwd"))
-            .ok();
         let (addr, _connections) = spawn_ollama_mock(body, 0).await;
         let model = test_model_with_base_url(format!("http://{addr}"), false);
         let _override = register_models(vec![("test", model)]);
@@ -1412,9 +1410,6 @@ mod tests {
             "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"Done\"},\"done\":false}\n",
             "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":1,\"eval_count\":2}\n",
         );
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().expect("test cwd"))
-            .ok();
         let (addr, connections) = spawn_ollama_mock_bodies(vec![turn1, turn2]).await;
 
         let model = test_model_with_base_url(format!("http://{addr}"), false);

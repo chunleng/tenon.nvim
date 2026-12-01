@@ -1,4 +1,4 @@
-use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction, choreo_path};
+use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 
 pub fn choreo() -> Choreo {
     Choreo {
@@ -8,9 +8,9 @@ pub fn choreo() -> Choreo {
         moves: vec![
             Move {
                 title: "Understand Subject".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("edit_howto_document/1_understand_subject.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/edit_howto_document/1_understand_subject.md").into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: None,
@@ -19,16 +19,16 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Write How-to".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("edit_howto_document/2_write_howto.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/edit_howto_document/2_write_howto.md").into(),
+                ),
                 goto_instructions: vec![],
             },
             Move {
                 title: "Verify How-to".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("edit_howto_document/3_verify_howto.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/edit_howto_document/3_verify_howto.md").into(),
+                ),
                 goto_instructions: vec![
                     MoveGotoInstruction {
                         to: GotoMove::Move(2),

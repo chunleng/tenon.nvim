@@ -232,10 +232,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_displays_memory() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();
 
@@ -264,10 +260,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_no_choreos() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let active = Arc::new(RwLock::new(None));
         let messages = build_choreo_messages(&active, None, "user input".to_string())
             .await
@@ -278,10 +270,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_empty_base_prompt_no_choreos() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let active = Arc::new(RwLock::new(None));
         let messages = build_choreo_messages(&active, None, String::new())
             .await
@@ -291,10 +279,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_injects_work_queue_without_choreo() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let active = Arc::new(RwLock::new(None));
         let queue = Arc::new(RwLock::new(WorkQueue::default()));
         queue.write().unwrap().push(
@@ -318,10 +302,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_injects_work_queue_with_choreo() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();
 
@@ -352,10 +332,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_navigates_to_next_move() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();
 
@@ -379,10 +355,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_adds_default_next_move_fallback() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();
 
@@ -403,10 +375,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_build_choreo_messages_ends_at_final_move() {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();
 

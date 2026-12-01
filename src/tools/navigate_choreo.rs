@@ -209,11 +209,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_navigate_choreo_stores_memory() {
-        // Initialize PLUGIN_ROOT for testing
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
-
         // Create choreo with memory
         let registry = crate::get_choreo_registry();
         let choreo = registry.get("implement_code").unwrap().clone();

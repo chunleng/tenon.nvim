@@ -378,9 +378,6 @@ mod tests {
 
     fn init_test_cache() -> ChatLogCache {
         let _override = crate::ConfigOverride::set(crate::config::TenonConfig::default());
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
         let session = crate::chat::ChatSession::new();
         ChatLogCache::new(Arc::new(RwLock::new(session)))
     }

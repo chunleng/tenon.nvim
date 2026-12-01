@@ -586,7 +586,6 @@ mod tests {
 
     #[test]
     fn directory_defaults_and_overrides() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let result = TenonConfig::try_from(complete_config()).unwrap();
         assert_eq!(result.directory, ".tenon");
 
@@ -601,7 +600,6 @@ mod tests {
 
     #[test]
     fn try_from_models_builds_hashmap_with_names() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut models = HashMap::new();
         let mut params = serde_json::Map::new();
         params.insert("temperature".to_string(), serde_json::json!(0.7));
@@ -644,7 +642,6 @@ mod tests {
 
     #[test]
     fn try_from_models_propagates_vision_flag() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut models = HashMap::new();
         models.insert(
             "vision".to_string(),
@@ -701,8 +698,6 @@ mod tests {
 
     #[test]
     fn try_from_models_error_on_unknown_connector() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut definitions = HashMap::new();
         definitions.insert(
             "bad".to_string(),
@@ -734,7 +729,6 @@ mod tests {
 
     #[test]
     fn try_from_models_error_on_unknown_default_text() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut config = complete_config();
         config.model.as_mut().unwrap().default.text = "smart".to_string();
 
@@ -783,8 +777,6 @@ mod tests {
 
     #[test]
     fn try_from_agent_resolves_model_from_registry() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut connectors = HashMap::new();
         connectors.insert(
             "ollama".to_string(),
@@ -842,8 +834,6 @@ mod tests {
 
     #[test]
     fn try_from_agent_error_on_unknown_model() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut config = complete_config();
         config
             .agent
@@ -864,8 +854,6 @@ mod tests {
 
     #[test]
     fn try_from_agent_error_names_directive_index() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut config = complete_config();
         config
             .agent
@@ -908,7 +896,6 @@ mod tests {
 
     #[test]
     fn try_from_rejects_config_with_no_models() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut config = complete_config();
         config.model = None;
         config.agent = None;
@@ -923,7 +910,6 @@ mod tests {
 
     #[test]
     fn try_from_minimal_config_materializes_associate() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut config = complete_config();
         config.agent = None;
         config
@@ -952,7 +938,6 @@ mod tests {
 
     #[test]
     fn try_from_agent_default_associate_fallback() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         for default in [None, Some("associate")] {
             let mut config = complete_config();
             config.agent.as_mut().unwrap().default = default.map(|d| d.to_string());
@@ -965,7 +950,6 @@ mod tests {
 
     #[test]
     fn try_from_agent_error_on_reserved_associate_name() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut config = complete_config();
         config.agent.as_mut().unwrap().definitions.insert(
             "associate".into(),
@@ -997,7 +981,6 @@ mod tests {
 
     #[test]
     fn try_from_agent_error_on_unknown_default() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut config = complete_config();
         config.agent.as_mut().unwrap().default = Some("worker".to_string());
 
@@ -1011,7 +994,6 @@ mod tests {
 
     #[test]
     fn try_from_tools_resolves_model_from_registry() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut models = HashMap::new();
         models.insert(
             "fast".to_string(),
@@ -1066,7 +1048,6 @@ mod tests {
 
     #[test]
     fn try_from_tools_applies_model_parameter_overrides() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let mut models = HashMap::new();
         let mut default_parameters = serde_json::Map::new();
         default_parameters.insert("temperature".to_string(), serde_json::json!(0.7));
@@ -1112,8 +1093,6 @@ mod tests {
 
     #[test]
     fn try_from_run_command_error_names_check_model_index() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut config = complete_config();
         config.tools = Some(ToolsUserConfig {
             fetch_webpage: None,
@@ -1135,8 +1114,6 @@ mod tests {
 
     #[test]
     fn try_from_title_error_on_unknown_model() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut config = complete_config();
         config.title = Some(TitleUserConfig {
             model: Some(model_ref("nonexistent")),
@@ -1173,8 +1150,6 @@ mod tests {
 
     #[test]
     fn try_from_tools_error_on_non_vision_read_image_fallback() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut config = complete_config();
         config.tools = Some(ToolsUserConfig {
             fetch_webpage: None,
@@ -1210,8 +1185,6 @@ mod tests {
 
     #[test]
     fn try_from_tools_error_on_unknown_model() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let mut config = complete_config();
         config.tools = Some(ToolsUserConfig {
             fetch_webpage: Some(FetchWebpageUserConfig {
@@ -1232,8 +1205,6 @@ mod tests {
 
     #[test]
     fn try_from_tools_web_search_passes_through() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-
         let tools = ToolsUserConfig {
             fetch_webpage: None,
             read_image: None,
@@ -1291,7 +1262,6 @@ mod tests {
 
     #[test]
     fn try_from_system_config_expands_from_registry() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let config = DirectiveConfig {
             condition: Some("when making code changes".into()),
             source: DirectiveSourceConfig::System {
@@ -1352,7 +1322,6 @@ mod tests {
 
     #[test]
     fn try_from_system_config_unknown_name_returns_not_found() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
         let config = DirectiveConfig {
             condition: None,
             source: DirectiveSourceConfig::System {

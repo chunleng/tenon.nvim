@@ -1,4 +1,4 @@
-use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction, choreo_path};
+use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 
 pub fn choreo() -> Choreo {
     Choreo {
@@ -7,9 +7,10 @@ pub fn choreo() -> Choreo {
         moves: vec![
             Move {
                 title: "Gather Diff".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("create_pr_description/1_gather_diff.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/create_pr_description/1_gather_diff.md")
+                        .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: None,
@@ -18,9 +19,12 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Analyze Changes".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("create_pr_description/2_analyze_changes.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!(
+                        "../../../markdown/choreo/create_pr_description/2_analyze_changes.md"
+                    )
+                    .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: None,
@@ -29,9 +33,10 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Generate Title & Description".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("create_pr_description/3_generate.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/create_pr_description/3_generate.md")
+                        .into(),
+                ),
                 goto_instructions: vec![],
             },
         ],

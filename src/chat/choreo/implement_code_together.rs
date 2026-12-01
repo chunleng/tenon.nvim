@@ -1,4 +1,4 @@
-use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction, choreo_path};
+use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 
 pub fn choreo() -> Choreo {
     Choreo {
@@ -7,9 +7,9 @@ pub fn choreo() -> Choreo {
         moves: vec![
             Move {
                 title: "Listen for Next Goal".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("implement_code_together/1_listen.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/implement_code_together/1_listen.md").into(),
+                ),
                 goto_instructions: vec![
                     MoveGotoInstruction {
                         to: GotoMove::EndChoreo,
@@ -25,9 +25,9 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Prepare Test".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("implement_code_together/2_prepare_test.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/implement_code_together/2_prepare_test.md").into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: Some("test(s) edited (if needed) and confirmed with user".to_string()),
@@ -36,9 +36,9 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Implement".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("implement_code_together/3_implement.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/implement_code_together/3_implement.md").into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Move(1),
                     condition: Some("user confirmed implementation".to_string()),

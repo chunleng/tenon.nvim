@@ -6,7 +6,7 @@ pub mod rig_http;
 use path::TenonPath;
 use std::path::{Path, PathBuf};
 use std::sync::{
-    Arc, LazyLock, Mutex, OnceLock,
+    Arc, LazyLock, Mutex,
     mpsc::{self, Sender},
 };
 
@@ -16,8 +16,6 @@ use nvim_oxi::{
     libuv::AsyncHandle,
     schedule,
 };
-
-pub static PLUGIN_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 /// Check whether `path` is `dir` itself or inside it
 pub fn is_within_directory(path: &Path, dir: &Path) -> bool {
@@ -155,16 +153,6 @@ pub fn normalize_glob(pattern: &str) -> &str {
         return pattern;
     }
     pattern.strip_prefix("./").unwrap_or(pattern)
-}
-
-/// Resolve a path relative to the plugin root directory.
-///
-/// Returns the absolute path. If `relative` is already absolute, returns it as-is.
-pub fn plugin_path(relative: impl AsRef<Path>) -> PathBuf {
-    PLUGIN_ROOT
-        .get()
-        .expect("PLUGIN_ROOT not initialized")
-        .join(relative.as_ref())
 }
 
 pub fn escape_lua_string(s: &str) -> String {

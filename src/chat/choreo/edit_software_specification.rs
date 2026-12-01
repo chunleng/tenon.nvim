@@ -1,4 +1,4 @@
-use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction, choreo_path};
+use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 
 pub fn choreo() -> Choreo {
     Choreo {
@@ -7,9 +7,10 @@ pub fn choreo() -> Choreo {
         moves: vec![
             Move {
                 title: "Frame".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("edit_software_specification/1_frame.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/edit_software_specification/1_frame.md")
+                        .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: None,
@@ -18,9 +19,12 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Explore".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("edit_software_specification/2_explore.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!(
+                        "../../../markdown/choreo/edit_software_specification/2_explore.md"
+                    )
+                    .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: None,
@@ -29,9 +33,10 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Draft".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("edit_software_specification/3_draft.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!("../../../markdown/choreo/edit_software_specification/3_draft.md")
+                        .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Move(4),
                     condition: Some("user confirms the draft".to_string()),
@@ -40,9 +45,12 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Review".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("edit_software_specification/4_review.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!(
+                        "../../../markdown/choreo/edit_software_specification/4_review.md"
+                    )
+                    .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Move(3),
                     condition: Some(

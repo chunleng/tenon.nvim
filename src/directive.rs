@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Result, anyhow};
 
-use crate::utils::{markdown::TenonMarkdown, plugin_path};
+use crate::utils::markdown::TenonMarkdown;
 
 /// Describes where a directive's content comes from: user files or a named
 /// registry preset.
@@ -26,6 +26,7 @@ pub enum PresetContent {
     Text(String),
 
     /// A preset file path.
+    #[allow(dead_code, reason = "Keep support for runtime file-backed presets")]
     File(PathBuf),
 }
 
@@ -134,12 +135,23 @@ impl Directive {
     }
 }
 
-pub static DIRECTIVE_BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+const TENON_CONSTITUTION_ID: &str = "Tenon Constitution";
 
-pub fn directive_path(relative: impl AsRef<Path>) -> PathBuf {
-    DIRECTIVE_BASE
-        .get_or_init(|| plugin_path(PathBuf::from("markdown/directive")))
-        .join(relative)
+fn text_preset(id: &str, text: &str) -> Directive {
+    Directive {
+        condition: None,
+        source: DirectiveSource::Preset {
+            id: id.into(),
+            content: PresetContent::Text(text.into()),
+        },
+    }
+}
+
+pub(crate) fn tenon_constitution() -> Directive {
+    text_preset(
+        TENON_CONSTITUTION_ID,
+        include_str!("../markdown/directive/tenon_constitution.md"),
+    )
 }
 
 /// Returns the handcrafted system directive entries.
@@ -159,137 +171,51 @@ pub fn load_system_directives() -> HashMap<String, Directive> {
         },
     );
 
-    map.insert(
-        "No Perfect Solution Attitude".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "No Perfect Solution Attitude".into(),
-                content: PresetContent::File(directive_path("no_perfect_solution_attitude.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Read First Attitude".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Read First Attitude".into(),
-                content: PresetContent::File(directive_path("read_first_attitude.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "YAGNI Attitude".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "YAGNI Attitude".into(),
-                content: PresetContent::File(directive_path("yagni_attitude.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Fix Software Bug Process".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Fix Software Bug Process".into(),
-                content: PresetContent::File(directive_path("fix_software_bug_process.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Bug Isolation".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Bug Isolation".into(),
-                content: PresetContent::File(directive_path("bug_isolation.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Prompt Editing Basics".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Prompt Editing Basics".into(),
-                content: PresetContent::File(directive_path("prompt_editing_basics.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Prompting Basics".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Prompting Basics".into(),
-                content: PresetContent::File(directive_path("prompting_basics.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Code Comment Basics".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Code Comment Basics".into(),
-                content: PresetContent::File(directive_path("code_comment_basics.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Testing Basics".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Testing Basics".into(),
-                content: PresetContent::File(directive_path("testing_basics.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Respect Writing Intent".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Respect Writing Intent".into(),
-                content: PresetContent::File(directive_path("respect_writing_intent.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Speak With Facts".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Speak With Facts".into(),
-                content: PresetContent::File(directive_path("speak_with_facts.md")),
-            },
-        },
-    );
-
-    map.insert(
-        "Tenon Constitution".into(),
-        Directive {
-            condition: None,
-            source: DirectiveSource::Preset {
-                id: "Tenon Constitution".into(),
-                content: PresetContent::File(directive_path("tenon_constitution.md")),
-            },
-        },
-    );
+    for (id, text) in [
+        (
+            "No Perfect Solution Attitude",
+            include_str!("../markdown/directive/no_perfect_solution_attitude.md"),
+        ),
+        (
+            "Read First Attitude",
+            include_str!("../markdown/directive/read_first_attitude.md"),
+        ),
+        (
+            "YAGNI Attitude",
+            include_str!("../markdown/directive/yagni_attitude.md"),
+        ),
+        (
+            "Bug Isolation",
+            include_str!("../markdown/directive/bug_isolation.md"),
+        ),
+        (
+            "Prompt Editing Basics",
+            include_str!("../markdown/directive/prompt_editing_basics.md"),
+        ),
+        (
+            "Prompting Basics",
+            include_str!("../markdown/directive/prompting_basics.md"),
+        ),
+        (
+            "Code Comment Basics",
+            include_str!("../markdown/directive/code_comment_basics.md"),
+        ),
+        (
+            "Testing Basics",
+            include_str!("../markdown/directive/testing_basics.md"),
+        ),
+        (
+            "Respect Writing Intent",
+            include_str!("../markdown/directive/respect_writing_intent.md"),
+        ),
+        (
+            "Speak With Facts",
+            include_str!("../markdown/directive/speak_with_facts.md"),
+        ),
+    ] {
+        map.insert(id.into(), text_preset(id, text));
+    }
+    map.insert(TENON_CONSTITUTION_ID.into(), tenon_constitution());
 
     map
 }
@@ -309,12 +235,14 @@ mod tests {
     fn resolve_text_preset_wraps_in_directive_tag() {
         let source = DirectiveSource::Preset {
             id: "Custom".into(),
-            content: PresetContent::Text("be careful".into()),
+            content: PresetContent::Text(
+                "---\ntitle: Internal\n---\nbe <!-- hide this --> careful\n".into(),
+            ),
         };
         let resolved = source.resolve(None).unwrap();
         assert_eq!(
             resolved,
-            "<directive preset=\"Custom\">be careful</directive>"
+            "<directive preset=\"Custom\">be careful\n</directive>"
         );
     }
 
@@ -427,17 +355,72 @@ mod tests {
         );
     }
 
+    fn run_in_workspace(test: &str) -> bool {
+        const CHILD_ENV: &str = "TENON_DIRECTIVE_WORKSPACE_TEST";
+        if std::env::var_os(CHILD_ENV).is_some() {
+            return true;
+        }
+        let dir = std::env::temp_dir().join(format!("tenon-directive-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(format!("directive::tests::{test}"))
+            .env(CHILD_ENV, "1")
+            .current_dir(&dir)
+            .status();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(status.unwrap().success());
+        false
+    }
+
     #[test]
-    fn load_system_directives_agents_md_stays_file_others_preset() {
-        let _ = crate::utils::PLUGIN_ROOT.set(PathBuf::from("."));
-        let map = load_system_directives();
+    fn built_in_presets_resolve_independently_of_project_files() {
+        if !run_in_workspace("built_in_presets_resolve_independently_of_project_files") {
+            return;
+        }
+
+        let registry = crate::get_directive_registry();
+        let constitution = &registry["Tenon Constitution"];
         assert!(matches!(
-            &map["AGENTS.md"].source,
-            DirectiveSource::File { .. }
+            &constitution.source,
+            DirectiveSource::Preset {
+                content: PresetContent::Text(_),
+                ..
+            }
         ));
-        assert!(matches!(
-            &map["YAGNI Attitude"].source,
-            DirectiveSource::Preset { id, .. } if id == "YAGNI Attitude"
-        ));
+        let original = constitution.resolve().unwrap();
+        let body = original
+            .strip_prefix("<directive preset=\"Tenon Constitution\">")
+            .and_then(|rest| rest.strip_suffix("</directive>"))
+            .unwrap();
+        assert!(body.contains("You are running on Tenon"));
+
+        std::fs::create_dir_all("markdown/directive").unwrap();
+        std::fs::write("markdown/directive/tenon_constitution.md", [0xff]).unwrap();
+        std::fs::write("AGENTS.md", "Project <!-- internal --> instructions").unwrap();
+        std::fs::write(
+            "AGENTS.local.md",
+            "---\ntitle: Local\n---\nLocal instructions",
+        )
+        .unwrap();
+
+        assert_eq!(constitution.resolve().unwrap(), original);
+        let project = &registry["AGENTS.md"];
+        assert_eq!(
+            project.resolve().unwrap(),
+            concat!(
+                "<directive file=\"./AGENTS.md\">Project instructions</directive>\n",
+                "<directive file=\"./AGENTS.local.md\">Local instructions</directive>",
+            )
+        );
+
+        std::fs::write("AGENTS.local.md", "Updated local instructions").unwrap();
+
+        assert!(
+            project
+                .resolve()
+                .unwrap()
+                .contains("Updated local instructions")
+        );
     }
 }

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use nvim_oxi::{Dictionary, Result as OxiResult, mlua::lua};
@@ -129,14 +128,6 @@ fn tenon_core() -> OxiResult<Dictionary> {
         .exec();
 
     LazyLock::force(&GLOBAL_EXECUTION_HANDLER);
-
-    utils::PLUGIN_ROOT.get_or_init(|| {
-        let path: String = lua()
-            .load(r#"return vim.fn.fnamemodify(vim.api.nvim_get_runtime_file("lua/tenon/core.so", false)[1], ":h:h:h")"#)
-            .eval()
-            .unwrap_or_default();
-        PathBuf::from(path)
-    });
 
     Ok(create_lua_module())
 }

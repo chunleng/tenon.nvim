@@ -25,9 +25,6 @@ impl NeovimTestSession {
         };
         session.capture_notices().unwrap();
         std::env::set_current_dir(&session.root).unwrap();
-        crate::utils::PLUGIN_ROOT
-            .set(session.original_cwd.clone())
-            .ok();
         session
     }
 

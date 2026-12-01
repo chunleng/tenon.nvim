@@ -16,19 +16,11 @@ mod review_code;
 
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::chat::{TenonChoreoLog, TenonToolLog};
-use crate::utils::{markdown::TenonMarkdown, plugin_path};
-
-pub static CHOREO_BASE: OnceLock<std::path::PathBuf> = OnceLock::new();
-
-pub fn choreo_path(relative: impl AsRef<Path>) -> std::path::PathBuf {
-    CHOREO_BASE
-        .get_or_init(|| plugin_path(std::path::PathBuf::from("markdown/choreo")))
-        .join(relative)
-}
+use crate::utils::markdown::TenonMarkdown;
 
 /// Instruction content for a choreo move.
 /// Can be inline text or a reference to a file.
@@ -241,6 +233,25 @@ mod tests {
     }
 
     #[test]
+    fn built_in_choreo_resolves_from_embedded_markdown() {
+        let choreos = load_system_choreos();
+        let choreo = choreos
+            .iter()
+            .find(|choreo| choreo.id == "find_software_bug_root_cause")
+            .unwrap();
+        let step = &choreo.moves[0];
+
+        assert_eq!(step.title, "Define");
+        assert!(matches!(step.instruction, Instruction::Text(_)));
+        assert!(
+            step.instruction
+                .resolve()
+                .unwrap()
+                .contains("Gather info to understand bug trigger")
+        );
+    }
+
+    #[test]
     fn identifies_only_single_move_project_skills() {
         let mut choreo = Choreo {
             id: "test".into(),
@@ -265,15 +276,19 @@ mod tests {
     }
 
     #[test]
-    fn resolves_text_and_file_instructions_verbatim() {
+    fn resolves_text_and_file_instruction_bodies() {
         let work = Workspace::new();
+        let source = "---\ntitle: Test\n---\nStep <!-- hidden --> body\n";
+        let text = Instruction::Text(source.into());
+        let file = work.write("move.md", source);
+        let file_instruction = Instruction::File { file: file.clone() };
 
-        assert_eq!(
-            Instruction::Text("Step body\n".into()).resolve().unwrap(),
-            "Step body\n"
-        );
-        let file = work.write("move.md", "File body\n");
-        assert_eq!(Instruction::File { file }.resolve().unwrap(), "File body\n");
+        assert_eq!(text.resolve().unwrap(), "Step body\n");
+        assert_eq!(file_instruction.resolve().unwrap(), "Step body\n");
+
+        fs::write(file, "Updated file body\n").unwrap();
+
+        assert_eq!(file_instruction.resolve().unwrap(), "Updated file body\n");
     }
 
     #[test]

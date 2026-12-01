@@ -194,9 +194,6 @@ mod tests {
     use rig::agent::Text;
 
     fn test_tool() -> (UseChoreo, Arc<RwLock<Option<ActiveChoreo>>>) {
-        crate::utils::PLUGIN_ROOT
-            .set(std::env::current_dir().unwrap())
-            .ok();
         let registry = crate::get_choreo_registry();
         let active_choreo: Arc<RwLock<Option<ActiveChoreo>>> = Arc::new(RwLock::new(None));
         let tool = UseChoreo {

@@ -1,4 +1,4 @@
-use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction, choreo_path};
+use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 
 pub fn choreo() -> Choreo {
     Choreo {
@@ -7,16 +7,22 @@ pub fn choreo() -> Choreo {
         moves: vec![
             Move {
                 title: "Define".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("find_software_bug_root_cause/1_define.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!(
+                        "../../../markdown/choreo/find_software_bug_root_cause/1_define.md"
+                    )
+                    .into(),
+                ),
                 goto_instructions: vec![],
             },
             Move {
                 title: "Locate".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("find_software_bug_root_cause/2_locate.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!(
+                        "../../../markdown/choreo/find_software_bug_root_cause/2_locate.md"
+                    )
+                    .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Move(1),
                     condition: Some("unable to locate".to_string()),
@@ -25,9 +31,12 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Reproduce".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("find_software_bug_root_cause/3_reproduce.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!(
+                        "../../../markdown/choreo/find_software_bug_root_cause/3_reproduce.md"
+                    )
+                    .into(),
+                ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Move(1),
                     condition: Some("unable to create test".to_string()),
@@ -36,9 +45,12 @@ pub fn choreo() -> Choreo {
             },
             Move {
                 title: "Conclude".to_string(),
-                instruction: Instruction::File {
-                    file: choreo_path("find_software_bug_root_cause/4_conclude.md"),
-                },
+                instruction: Instruction::Text(
+                    include_str!(
+                        "../../../markdown/choreo/find_software_bug_root_cause/4_conclude.md"
+                    )
+                    .into(),
+                ),
                 goto_instructions: vec![],
             },
         ],

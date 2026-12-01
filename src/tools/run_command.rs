@@ -699,7 +699,7 @@ mod tests {
         let argv = json!(["touch", marker]);
         let args: RunCommandArgs =
             serde_json::from_value(json!({"argv": argv, "timeout": 5})).unwrap();
-        let reason = "Command denied by safety check: Test denial";
+        let reason = "Test denial";
 
         let err = timeout(
             TEST_TIMEOUT,
@@ -709,6 +709,7 @@ mod tests {
         .expect("missing approval channel should not block")
         .unwrap_err();
         assert_eq!(err.kind(), ToolErrorKind::PermissionDenied);
+        assert_eq!(err.message(), reason);
         assert!(!marker.exists());
 
         let channel = Arc::new(EventChannel::<PendingAction>::new());
@@ -757,7 +758,7 @@ mod tests {
             if let Some(message) = expected_error {
                 let err = result.unwrap_err();
                 assert_eq!(err.kind(), ToolErrorKind::PermissionDenied);
-                assert!(err.to_string().contains(message), "{err}");
+                assert_eq!(err.message(), message);
                 assert!(!marker.exists(), "command ran without approval");
             } else {
                 let output = command_output(result.unwrap(), &mut context).await;
