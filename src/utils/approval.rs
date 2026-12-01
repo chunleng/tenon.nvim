@@ -31,7 +31,7 @@ pub fn deny_message(reject_message: &str) -> String {
 pub async fn request_approval(
     context: &mut ToolContext,
     tool: &str,
-    args: serde_json::Value,
+    mut args: serde_json::Value,
     reject_message: String,
 ) -> ApprovalResult {
     let Some(event_channel) = context
@@ -40,6 +40,10 @@ pub async fn request_approval(
     else {
         return ApprovalResult::Rejected(reject_message);
     };
+
+    if let Some(fields) = args.as_object_mut() {
+        fields.retain(|_, value| !value.is_null());
+    }
 
     let (tx, rx) = tokio::sync::oneshot::channel::<ApprovalResult>();
     event_channel.push(PendingAction::Approval(Approval {
@@ -169,6 +173,52 @@ mod tests {
             task.await.expect("task should not panic"),
             ApprovalResult::Rejected("no answer".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn test_request_approval_hides_only_top_level_null_fields() {
+        let channel = new_channel();
+        let weak = Arc::downgrade(&channel);
+        let cases = [
+            (
+                json!({
+                    "omitted": null,
+                    "text": "",
+                    "list": [],
+                    "object": {},
+                    "zero": 0,
+                    "disabled": false,
+                    "nested": {"value": null},
+                    "items": [null, {"value": null}]
+                }),
+                json!({
+                    "text": "",
+                    "list": [],
+                    "object": {},
+                    "zero": 0,
+                    "disabled": false,
+                    "nested": {"value": null},
+                    "items": [null, {"value": null}]
+                }),
+            ),
+            (json!({"omitted": null}), json!({})),
+            (
+                json!([null, {"value": null}]),
+                json!([null, {"value": null}]),
+            ),
+        ];
+
+        for (args, expected) in cases {
+            let task = spawn_request(weak.clone(), "example", args, "rejected".to_string());
+            let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+                panic!("front pending action should be an approval");
+            };
+
+            assert_eq!(approval.args, expected);
+            respond(approval, true);
+            assert_eq!(task.await.unwrap(), ApprovalResult::Approved);
+            channel.mark_done();
+        }
     }
 
     #[tokio::test]
