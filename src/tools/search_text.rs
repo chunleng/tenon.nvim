@@ -1,9 +1,8 @@
 use crate::constants::special_chars::ELLIPSIS;
 use crate::tools::{ToolCore, ToolCoreCall};
 use crate::utils::path::TenonPath;
-use crate::utils::{
-    format_yaml_block_scalars, has_hidden_component, is_within_directory, normalize_glob,
-};
+use crate::utils::read_gate::{ReadGate, read_gate};
+use crate::utils::{format_yaml_block_scalars, is_within_directory, normalize_glob};
 use globset::GlobBuilder;
 use ignore::WalkBuilder;
 use regex::RegexBuilder;
@@ -51,7 +50,7 @@ struct MatchEntry {
 #[derive(Serialize)]
 struct FileEntry {
     path: String,
-    /// Hidden files are reported as matching without revealing any line content
+    /// Gated files are reported as matching without revealing any line content
     #[serde(skip_serializing_if = "is_false")]
     redacted: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -268,8 +267,13 @@ impl ToolCoreCall for SearchTextCall {
                 relative.to_string_lossy().into_owned()
             };
 
-            let redacted =
-                has_hidden_component(entry.path().strip_prefix(&base).unwrap_or(entry.path()));
+            let redacted = !matches!(
+                read_gate(
+                    entry.path(),
+                    entry.path().strip_prefix(&base).unwrap_or(entry.path())
+                ),
+                ReadGate::Free
+            );
 
             files.push((path_str, text, redacted));
         }
@@ -969,6 +973,192 @@ mod tests {
             assert_eq!(result["files_searched"].as_u64(), Some(3));
 
             std::fs::remove_dir_all(&dir).ok();
+        }
+
+        /// The empty `.git` directory is enough for repo detection; no git
+        /// binary or index is involved.
+        fn make_repo_tree(tag: &str) -> std::path::PathBuf {
+            let root = std::env::temp_dir().join(format!(
+                "tenon_search_text_repo_{}_{}",
+                tag,
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join(".git")).unwrap();
+            std::fs::write(root.join(".gitignore"), "ignored.probe\n").unwrap();
+            std::fs::write(root.join(".probe_hidden"), "hidden needle").unwrap();
+            std::fs::write(root.join("plain.probe"), "plain needle").unwrap();
+            std::fs::write(root.join("ignored.probe"), "ignored needle").unwrap();
+            root
+        }
+
+        #[tokio::test]
+        async fn test_in_repo_non_ignored_files_not_redacted() {
+            let root = make_repo_tree("redaction");
+            let output = run_search(Some(root.clone()), None).await;
+            let result: serde_yaml::Value = serde_yaml::from_str(&output).unwrap();
+
+            // Hidden but not ignored: full matching lines, no `redacted` marker.
+            let hidden = file_entry(&result, ".probe_hidden");
+            assert_eq!(hidden["matches"][0]["line"].as_str(), Some("hidden needle"));
+            assert!(hidden.get("redacted").is_none(), "{hidden:?}");
+
+            // Non-hidden and not ignored: full matching lines too.
+            let plain = file_entry(&result, "plain.probe");
+            assert_eq!(plain["matches"][0]["line"].as_str(), Some("plain needle"));
+            assert!(plain.get("redacted").is_none(), "{plain:?}");
+
+            // Gitignored file is excluded by the walker and absent from results.
+            assert!(!output.contains("ignored needle"), "got: {output}");
+            assert!(
+                result["files"]
+                    .as_sequence()
+                    .unwrap()
+                    .iter()
+                    .all(|f| f["path"].as_str() != Some("ignored.probe")),
+                "gitignored file must be absent, got: {output}"
+            );
+
+            std::fs::remove_dir_all(&root).ok();
+        }
+
+        /// `allowed_files` turns off the walker's gitignore filtering, so this
+        /// gate is the only thing keeping a gitignored file's content hidden.
+        #[tokio::test]
+        async fn test_gitignored_allowed_file_is_redacted() {
+            let root = make_repo_tree("allowed_ignored");
+            let ignored = std::fs::canonicalize(root.join("ignored.probe")).unwrap();
+            let allowed: std::collections::BTreeSet<_> = [crate::utils::path::TenonPath::new(
+                ignored.to_string_lossy(),
+                Some(&root),
+            )]
+            .into_iter()
+            .collect();
+
+            let mut context = ToolContext::new();
+            let call = SearchText {
+                working_directory: Some(root.clone()),
+                restrict_to_working_directory: true,
+                allowed_files: Some(allowed),
+            }
+            .init_call(
+                &mut context,
+                SearchTextArgs {
+                    pattern: None,
+                    literal: Some("needle".to_string()),
+                    path: None,
+                    glob: None,
+                    ignore_case: None,
+                    context_lines: None,
+                    max_files: None,
+                },
+            )
+            .await
+            .expect("init_call should succeed");
+            let output = call
+                .result(&mut context)
+                .await
+                .expect("search should succeed");
+
+            let result: serde_yaml::Value = serde_yaml::from_str(&output).unwrap();
+            let entry = file_entry(&result, "ignored.probe");
+            assert_eq!(entry["redacted"].as_bool(), Some(true), "got: {output}");
+            assert_eq!(entry.as_mapping().map(|m| m.len()), Some(2), "{entry:?}");
+            assert!(!output.contains("ignored needle"), "got: {output}");
+
+            std::fs::remove_dir_all(&root).ok();
+        }
+
+        /// A linked worktree/submodule: `.git` is a file with a `gitdir:` pointer
+        /// to a real directory, not a `.git` directory.
+        fn make_git_file_repo_tree(tag: &str) -> std::path::PathBuf {
+            let root = std::env::temp_dir().join(format!(
+                "tenon_search_text_repo_{}_{}",
+                tag,
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            let gitdir = root.join("gitdir");
+            std::fs::create_dir_all(&gitdir).unwrap();
+            std::fs::write(
+                root.join(".git"),
+                format!("gitdir: {}\n", gitdir.to_string_lossy()),
+            )
+            .unwrap();
+            std::fs::write(root.join(".gitignore"), "ignored.probe\n").unwrap();
+            std::fs::write(root.join(".probe_hidden"), "hidden needle").unwrap();
+            std::fs::write(root.join("plain.probe"), "plain needle").unwrap();
+            std::fs::write(root.join("ignored.probe"), "ignored needle").unwrap();
+            root
+        }
+
+        #[tokio::test]
+        async fn test_git_file_repo_non_ignored_not_redacted() {
+            let root = make_git_file_repo_tree("gitfile");
+            let output = run_search(Some(root.clone()), None).await;
+            let result: serde_yaml::Value = serde_yaml::from_str(&output).unwrap();
+
+            // A `.git` file resolves the repo: non-ignored files (hidden or not)
+            // show full matching lines with no `redacted` marker.
+            let hidden = file_entry(&result, ".probe_hidden");
+            assert_eq!(hidden["matches"][0]["line"].as_str(), Some("hidden needle"));
+            assert!(hidden.get("redacted").is_none(), "{hidden:?}");
+
+            let plain = file_entry(&result, "plain.probe");
+            assert_eq!(plain["matches"][0]["line"].as_str(), Some("plain needle"));
+            assert!(plain.get("redacted").is_none(), "{plain:?}");
+
+            // The gitignored file is excluded by the walker.
+            assert!(!output.contains("ignored needle"), "got: {output}");
+            assert!(
+                result["files"]
+                    .as_sequence()
+                    .unwrap()
+                    .iter()
+                    .all(|f| f["path"].as_str() != Some("ignored.probe")),
+                "gitignored file must be absent, got: {output}"
+            );
+
+            std::fs::remove_dir_all(&root).ok();
+        }
+
+        /// An unresolvable `.git` marker: a dangling symlink that `metadata`
+        /// cannot resolve, so no repo is detected.
+        #[cfg(unix)]
+        fn make_broken_marker_tree(tag: &str) -> std::path::PathBuf {
+            let root = std::env::temp_dir().join(format!(
+                "tenon_search_text_repo_{}_{}",
+                tag,
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            std::os::unix::fs::symlink("nonexistent-git-dir", root.join(".git")).unwrap();
+            std::fs::write(root.join(".probe_hidden"), "hidden needle").unwrap();
+            std::fs::write(root.join("plain.probe"), "plain needle").unwrap();
+            root
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn test_broken_git_marker_falls_back_to_hidden_redaction() {
+            let root = make_broken_marker_tree("broken");
+            let output = run_search(Some(root.clone()), None).await;
+            let result: serde_yaml::Value = serde_yaml::from_str(&output).unwrap();
+
+            // No repo: the hidden-component gate redacts the hidden file to a
+            // path-only entry with no line content.
+            let hidden = file_entry(&result, ".probe_hidden");
+            assert_eq!(hidden["redacted"].as_bool(), Some(true), "got: {output}");
+            assert_eq!(hidden.as_mapping().map(|m| m.len()), Some(2), "{hidden:?}");
+            assert!(!output.contains("hidden needle"), "got: {output}");
+
+            // The non-hidden file shows its match in full.
+            let plain = file_entry(&result, "plain.probe");
+            assert_eq!(plain["matches"][0]["line"].as_str(), Some("plain needle"));
+            assert!(plain.get("redacted").is_none(), "{plain:?}");
+
+            std::fs::remove_dir_all(&root).ok();
         }
     }
 

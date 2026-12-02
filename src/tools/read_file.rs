@@ -1,7 +1,8 @@
 use crate::tools::{ToolCore, ToolCoreCall};
 use crate::utils::approval::{ApprovalResult, request_approval};
+use crate::utils::is_within_directory;
 use crate::utils::path::TenonPath;
-use crate::utils::{has_hidden_component, is_within_directory};
+use crate::utils::read_gate::{ReadGate, read_gate};
 
 use rig::tool::{ToolContext, ToolExecutionError};
 use serde::{Deserialize, Serialize};
@@ -79,19 +80,23 @@ impl ToolCoreCall for ReadFileCall {
             resolved_path
         };
 
-        // Use the raw `args.filepath` so that we check for hidden component based on whatever is
-        // passed to the tool
-        if has_hidden_component(std::path::Path::new(&args.filepath)) {
+        // Raw `args.filepath` is the hidden-component basis so the outside-repo
+        // fallback keeps today's check; repo membership uses the resolved path.
+        let gate_message = match read_gate(&resolved_path, std::path::Path::new(&args.filepath)) {
+            ReadGate::Free => None,
+            ReadGate::Hidden => Some(format!("Attempt to read a hidden path: {}", args.filepath)),
+            ReadGate::Gitignored => Some(format!(
+                "Attempt to read a gitignored path: {}",
+                args.filepath
+            )),
+        };
+
+        if let Some(message) = gate_message {
             let args_value = serde_json::to_value(&args)
                 .map_err(|e| ToolExecutionError::other(format!("failed to serialize args: {e}")))?;
 
-            if let ApprovalResult::Rejected(rejection) = request_approval(
-                context,
-                "read_file",
-                args_value,
-                format!("Attempt to read a hidden path: {}", args.filepath),
-            )
-            .await
+            if let ApprovalResult::Rejected(rejection) =
+                request_approval(context, "read_file", args_value, message).await
             {
                 return Err(ToolExecutionError::other(rejection));
             }
@@ -663,6 +668,308 @@ mod tests {
         assert!(
             !err.to_string().contains("outside the working directory"),
             "must not be misreported as outside the working directory, got: {err}"
+        );
+    }
+
+    /// A temp git working tree; repo detection needs only a `.git` marker, no
+    /// git binary or index.
+    struct Repo(std::path::PathBuf);
+
+    impl Repo {
+        fn create_root(tag: &str) -> std::path::PathBuf {
+            let root = std::env::temp_dir().join(format!(
+                "tenon_read_file_repo_{}_{}",
+                tag,
+                std::process::id()
+            ));
+            std::fs::remove_dir_all(&root).ok();
+            std::fs::create_dir_all(&root).unwrap();
+            root
+        }
+
+        fn new(tag: &str) -> Self {
+            let root = Self::create_root(tag);
+            std::fs::create_dir_all(root.join(".git")).unwrap();
+            Self(root)
+        }
+
+        /// Linked worktree/submodule: `.git` is a file pointing at a real gitdir.
+        fn with_git_file(tag: &str) -> Self {
+            let root = Self::create_root(tag);
+            let gitdir = root.join("gitdir");
+            std::fs::create_dir_all(&gitdir).unwrap();
+            std::fs::write(
+                root.join(".git"),
+                format!("gitdir: {}\n", gitdir.to_string_lossy()),
+            )
+            .unwrap();
+            Self(root)
+        }
+
+        /// A dangling `.git` symlink: `metadata` cannot resolve it, so it is not
+        /// a repo and the hidden-component gate is the fallback.
+        #[cfg(unix)]
+        fn with_broken_marker(tag: &str) -> Self {
+            let root = Self::create_root(tag);
+            std::os::unix::fs::symlink("nonexistent-git-dir", root.join(".git")).unwrap();
+            Self(root)
+        }
+
+        fn write(&self, rel: &str, content: &str) -> String {
+            let path = self.0.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(&path, content).unwrap();
+            path.to_string_lossy().to_string()
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    #[tokio::test]
+    async fn test_in_repo_non_ignored_reads_without_approval() {
+        let repo = Repo::new("free");
+        repo.write(".gitignore", "ignored.probe\n");
+        let hidden = repo.write(".probe_hidden", "hidden content");
+        let plain = repo.write("plain.probe", "plain content");
+
+        let channel = Arc::new(EventChannel::new());
+        let weak = Arc::downgrade(&channel);
+
+        for (filepath, content) in [(hidden, "hidden content"), (plain, "plain content")] {
+            let task = spawn_read(Some(weak.clone()), None, filepath);
+            let output = task.await.expect("task should not panic");
+            assert_eq!(
+                output.expect("in-repo non-ignored read should succeed"),
+                format!("success: line 1 read; content:\n{content}")
+            );
+            assert!(
+                channel.peek().is_none(),
+                "in-repo non-ignored file must not push an approval"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_in_repo_gitignored_requires_approval() {
+        let repo = Repo::new("ignored");
+        repo.write(".gitignore", "secret.probe\n.hidden_secret\n");
+        let plain_ignored = repo.write("secret.probe", "secret content");
+        let hidden_ignored = repo.write(".hidden_secret", "hidden secret content");
+
+        let channel = Arc::new(EventChannel::new());
+        let weak = Arc::downgrade(&channel);
+
+        // Non-hidden gitignored file: rejection yields the denial error.
+        let task = spawn_read(Some(weak.clone()), None, plain_ignored.clone());
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("gitignored file should push an approval");
+        };
+        assert_eq!(approval.tool, "read_file");
+        assert!(
+            approval.reject_message.contains("gitignored")
+                && approval.reject_message.contains(&plain_ignored),
+            "reject message should name the gitignored path, got: {}",
+            approval.reject_message
+        );
+        respond(approval, false);
+        let err = task.await.expect("task should not panic").unwrap_err();
+        assert!(
+            err.to_string().starts_with("::tenon-denied::"),
+            "widget denial must carry the deny prefix, got: {err}"
+        );
+        channel.mark_done();
+
+        // Approval returns the content.
+        let task = spawn_read(Some(weak.clone()), None, plain_ignored.clone());
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("gitignored file should push an approval");
+        };
+        respond(approval, true);
+        let output = task.await.expect("task should not panic");
+        assert_eq!(
+            output.expect("approved read should succeed"),
+            "success: line 1 read; content:\nsecret content"
+        );
+        channel.mark_done();
+
+        // Hidden gitignored file is gated as gitignored, not hidden: hidden-ness
+        // is irrelevant inside a repo.
+        let task = spawn_read(Some(weak), None, hidden_ignored);
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("hidden gitignored file should push an approval");
+        };
+        assert!(
+            approval.reject_message.contains("gitignored")
+                && !approval.reject_message.contains("hidden path"),
+            "hidden gitignored file should be gated as gitignored, got: {}",
+            approval.reject_message
+        );
+        respond(approval, false);
+        let _ = task.await.expect("task should not panic");
+        channel.mark_done();
+    }
+
+    #[tokio::test]
+    async fn test_git_internals_in_repo_use_hidden_path_approval() {
+        let repo = Repo::new("git_internals");
+        let config = repo.write(".git/config", "[core]\n");
+
+        let channel = Arc::new(EventChannel::new());
+        let weak = Arc::downgrade(&channel);
+
+        let task = spawn_read(Some(weak.clone()), None, config.clone());
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("git internals should push an approval");
+        };
+        assert!(
+            approval.reject_message.contains("hidden path")
+                && approval.reject_message.contains(&config)
+                && !approval.reject_message.contains("gitignored"),
+            "git internals should be gated as a hidden path, got: {}",
+            approval.reject_message
+        );
+        respond(approval, false);
+        let err = task.await.expect("task should not panic").unwrap_err();
+        assert!(
+            err.to_string().starts_with("::tenon-denied::"),
+            "widget denial must carry the deny prefix, got: {err}"
+        );
+        channel.mark_done();
+
+        let task = spawn_read(Some(weak), None, config);
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("git internals should push an approval");
+        };
+        respond(approval, true);
+        let output = task.await.expect("task should not panic");
+        assert_eq!(
+            output.expect("approved read should succeed"),
+            "success: line 1 read; content:\n[core]"
+        );
+        channel.mark_done();
+    }
+
+    #[tokio::test]
+    async fn test_git_file_repo_uses_in_repo_gate() {
+        let repo = Repo::with_git_file("gitfile");
+        repo.write(".gitignore", "secret.probe\n.hidden_secret\n");
+        let hidden = repo.write(".probe_hidden", "hidden content");
+        let plain = repo.write("plain.probe", "plain content");
+        let plain_ignored = repo.write("secret.probe", "secret content");
+        let hidden_ignored = repo.write(".hidden_secret", "hidden secret content");
+
+        let channel = Arc::new(EventChannel::new());
+        let weak = Arc::downgrade(&channel);
+
+        // A `.git` file resolves the repo, so non-ignored files (hidden or not)
+        // read without any approval, exactly as under a `.git` directory.
+        for (filepath, content) in [(hidden, "hidden content"), (plain, "plain content")] {
+            let task = spawn_read(Some(weak.clone()), None, filepath);
+            let output = task.await.expect("task should not panic");
+            assert_eq!(
+                output.expect("in-repo non-ignored read should succeed"),
+                format!("success: line 1 read; content:\n{content}")
+            );
+            assert!(
+                channel.peek().is_none(),
+                "in-repo non-ignored file must not push an approval"
+            );
+        }
+
+        // A gitignored file asks for approval; rejection denies, approval reads.
+        let task = spawn_read(Some(weak.clone()), None, plain_ignored.clone());
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("gitignored file should push an approval");
+        };
+        assert!(
+            approval.reject_message.contains("gitignored")
+                && approval.reject_message.contains(&plain_ignored),
+            "reject message should name the gitignored path, got: {}",
+            approval.reject_message
+        );
+        respond(approval, false);
+        let err = task.await.expect("task should not panic").unwrap_err();
+        assert!(
+            err.to_string().starts_with("::tenon-denied::"),
+            "widget denial must carry the deny prefix, got: {err}"
+        );
+        channel.mark_done();
+
+        let task = spawn_read(Some(weak.clone()), None, plain_ignored.clone());
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("gitignored file should push an approval");
+        };
+        respond(approval, true);
+        let output = task.await.expect("task should not panic");
+        assert_eq!(
+            output.expect("approved read should succeed"),
+            "success: line 1 read; content:\nsecret content"
+        );
+        channel.mark_done();
+
+        // Hidden gitignored file is gated as gitignored, not hidden: hidden-ness
+        // is irrelevant inside a repo.
+        let task = spawn_read(Some(weak), None, hidden_ignored);
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("hidden gitignored file should push an approval");
+        };
+        assert!(
+            approval.reject_message.contains("gitignored")
+                && !approval.reject_message.contains("hidden path"),
+            "hidden gitignored file should be gated as gitignored, got: {}",
+            approval.reject_message
+        );
+        respond(approval, false);
+        let _ = task.await.expect("task should not panic");
+        channel.mark_done();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_broken_git_marker_falls_back_to_hidden_gate() {
+        let repo = Repo::with_broken_marker("broken");
+        let hidden = repo.write(".probe_hidden", "hidden content");
+        let plain = repo.write("plain.probe", "plain content");
+
+        let channel = Arc::new(EventChannel::new());
+        let weak = Arc::downgrade(&channel);
+
+        // An unresolvable marker is not a repo: the hidden file still asks for
+        // approval through the hidden-component fallback.
+        let task = spawn_read(Some(weak.clone()), None, hidden.clone());
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("hidden file under a broken marker should push an approval");
+        };
+        assert!(
+            approval.reject_message.contains("hidden path")
+                && approval.reject_message.contains(&hidden),
+            "reject message should name the hidden path, got: {}",
+            approval.reject_message
+        );
+        respond(approval, false);
+        let err = task.await.expect("task should not panic").unwrap_err();
+        assert!(
+            err.to_string().starts_with("::tenon-denied::"),
+            "widget denial must carry the deny prefix, got: {err}"
+        );
+        channel.mark_done();
+
+        // Non-hidden file reads freely.
+        let task = spawn_read(Some(weak), None, plain);
+        let output = task.await.expect("task should not panic");
+        assert_eq!(
+            output.expect("non-hidden read should succeed"),
+            "success: line 1 read; content:\nplain content"
+        );
+        assert!(
+            channel.peek().is_none(),
+            "non-hidden path must not push an approval"
         );
     }
 }

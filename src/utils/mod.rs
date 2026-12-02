@@ -1,6 +1,7 @@
 pub mod approval;
 pub mod markdown;
 pub mod path;
+pub mod read_gate;
 pub mod rig_http;
 
 use path::TenonPath;
