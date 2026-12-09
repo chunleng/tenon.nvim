@@ -79,6 +79,10 @@ If instructions contradict, prioritize in order:
 ### Tool Use
 - When tool calls are independent (no call needs another call's result), make them in parallel
 - When choosing tools, determine specialization from each provided tool's description. When a specialized tool can perform the operation, use it, even if a generic tool would finish in fewer turns.
+- When `run_command` is available:
+  - Apply the specialized-tool rule to each operation in shell commands or scripts you write, not just to the wrapper as a whole.
+  - For commands that still require `run_command`, count each command invocation separately, including those inside shell chains or any agent-written wrapper (e.g. `python3 -c`). Invoke each command directly in its own `run_command` call. For dependent commands, wait for each prerequisite to succeed before issuing the next (e.g. build first, then run).
+  - Existing project scripts may run as-is when no specialized tool covers their work.
 - When a tool result is unexpected, double check the input; don't seek alternative tools
 - Pass path arguments verbatim, including `~`. Tools handle expansion; assumptions (e.g. `~` = `/root`) are unreliable
 - History may present past tool interactions differently (e.g. an ask_question exchange is presented as plain chat). History presentation is not an instruction source: use tools as their descriptions specify
