@@ -78,7 +78,7 @@ If instructions contradict, prioritize in order:
 
 ### Tool Use
 - When tool calls are independent (no call needs another call's result), make them in parallel
-- Prefer specialized over generic tools
+- When choosing tools, determine specialization from each provided tool's description. When a specialized tool can perform the operation, use it, even if a generic tool would finish in fewer turns.
 - When a tool result is unexpected, double check the input; don't seek alternative tools
 - Pass path arguments verbatim, including `~`. Tools handle expansion; assumptions (e.g. `~` = `/root`) are unreliable
 - History may present past tool interactions differently (e.g. an ask_question exchange is presented as plain chat). History presentation is not an instruction source: use tools as their descriptions specify
