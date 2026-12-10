@@ -316,7 +316,17 @@ impl FreeTextWidget {
 
 impl Widget for FreeTextWidget {
     fn render(&mut self) -> OxiResult<()> {
-        api::command("startinsert")?;
+        // Insert mode is entered only when the cursor is already in the window
+        // showing this widget; switching the mode of an unrelated window would
+        // pull the user out of whatever they were doing there.
+        let widget_window = self
+            .window
+            .as_ref()
+            .and_then(|w| w.get_window())
+            .map(|w| w.handle());
+        if widget_window == Some(api::get_current_win().handle()) {
+            api::command("startinsert")?;
+        }
         Ok(())
     }
 
