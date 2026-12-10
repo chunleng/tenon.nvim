@@ -176,7 +176,11 @@ impl ToolCore for EditFile {
     type Call = EditFileCall;
 
     fn description(&self) -> String {
-        "Find and replace. File doesn't exist → use literal=\"\", replace=\"content\" to create with content"
+        // The runner polls calls in a batch in one task, and the read-modify-write
+        // in EditFileCall::result does not yield. This does not cover separate runs.
+        "Find and replace. Concurrent calls can edit the same file within a batch. \
+         When edits are independent, batch the calls. \
+         File doesn't exist → use literal=\"\", replace=\"content\" to create with content"
             .to_string()
     }
 
