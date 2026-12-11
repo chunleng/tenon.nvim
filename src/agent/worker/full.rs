@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use rig::tool::{DynamicTool, ToolContext, ToolExecutionError};
@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::agent::engine::AgenticStreamEngine;
+use crate::agent::engine::agentic::ContinueSignal;
 use crate::chat::ChatLogHandler;
 use crate::chat::log::window::LogWindow;
 use crate::tools::{TenonTool, ToolCore, ToolCoreCall};
@@ -120,7 +121,7 @@ impl ToolCoreCall for AnswerToolCall {
     type Output = String;
     type Error = ToolExecutionError;
 
-    async fn result(self, _context: &mut ToolContext) -> Result<Self::Output, Self::Error> {
+    async fn result(self, context: &mut ToolContext) -> Result<Self::Output, Self::Error> {
         let result = if self.args.is_answer {
             GoalResult::Answer(self.args.prompt.clone())
         } else if !self.args.prompt.is_empty() {
@@ -131,6 +132,12 @@ impl ToolCoreCall for AnswerToolCall {
 
         if let Ok(mut guard) = self.result.write() {
             *guard = Some(result);
+        }
+
+        // Without this signal the engine continues the run after the tool
+        // result, and a later submission would overwrite the stored answer.
+        if let Some(signal) = context.scope::<ContinueSignal>() {
+            signal.0.store(true, Ordering::Release);
         }
 
         Ok(json!({

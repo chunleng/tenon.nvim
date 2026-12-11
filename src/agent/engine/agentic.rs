@@ -24,7 +24,8 @@ use crate::tools::{AskQuestion, TenonTool, resolve_tools};
 use crate::utils::GLOBAL_EXECUTION_HANDLER;
 use rig::agent::Agent;
 
-/// Signals the engine to end the current stream and start a new request.
+/// Signals the engine to end the current stream early. A tool sets it when its
+/// result must be the last item of the stream.
 /// Shared via `ToolContext` as `Arc<ContinueSignal>` so the flag survives
 /// context clones; setters write it, `process_turn` reads and resets it.
 pub struct ContinueSignal(pub AtomicBool);
@@ -183,9 +184,10 @@ impl AgenticStreamEngine {
     ) -> Self {
         let mut system_tools: Vec<DynamicTool> = Vec::new();
 
-        // Allow tools to set this flag to indicate to chat to restart a new stream so that we can
-        // inject context base on the new state. Useful for tools that changes chat session's state
-        // (e.g. Choreo tools)
+        // Chat relies on this flag to end the stream and start a new request after a
+        // tool changed session state (e.g. a choreo move), so the next request is built
+        // from the new state. A worker relies on it to stop once its tool has submitted
+        // the result.
         tool_context = tool_context.with_scope(Arc::new(ContinueSignal(AtomicBool::new(false))));
 
         if tool_context.scope::<RwLock<WorkQueue>>().is_some() {
@@ -461,8 +463,8 @@ impl AgenticStreamEngine {
     /// Text/Reasoning/ToolCall/ToolResult items are handled internally.
     /// `CompletionCall` is forwarded to `on_completion_call`; the caller owns
     /// usage tracking and history saving.
-    /// Returns `true` when a choreo tool result is received (signal to continue
-    /// the multi-turn loop), `false` otherwise.
+    /// Returns `true` when a tool set the stream-end signal during this turn (the chat
+    /// loop then starts a new request), `false` otherwise.
     pub async fn process_turn(
         &mut self,
         prompt: String,
@@ -519,7 +521,7 @@ impl AgenticStreamEngine {
                     }
                     Ok(StreamItem::ToolCall { .. }) => {}
                     Ok(StreamItem::ToolResult { tool_result }) => {
-                        // A choreo tool set the flag: end this stream, start a new request
+                        // A tool set the flag: end this stream early
                         if let Some(signal) = self.tool_context.scope::<ContinueSignal>()
                             && signal.0.load(Ordering::SeqCst)
                         {
@@ -1440,6 +1442,78 @@ mod tests {
             connections.load(Ordering::SeqCst),
             2,
             "turn 1's tool call must trigger the turn 2 model call"
+        );
+    }
+
+    #[tokio::test]
+    async fn search_dependency_code_submits_answer_once() {
+        use crate::tools::search_dependency_code::{
+            SearchDependencyCode, SearchDependencyCodeArgs, SupportedLanguages,
+        };
+        use crate::tools::{ToolCore, ToolCoreCall};
+        use futures::StreamExt;
+
+        // The mock answers the request that would follow the first submission
+        // with a second submission, then plain text. A correct run never
+        // issues that request, so only the first body is served.
+        let turn1 = concat!(
+            "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"Found it.\"},\"done\":false}\n",
+            "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_1\",\"function\":{\"index\":0,\"name\":\"submit_answer\",\"arguments\":{\"prompt\":\"first answer\",\"is_answer\":true}}}]},\"done\":false}\n",
+            "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":1,\"eval_count\":2}\n",
+        );
+        let turn2 = concat!(
+            "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_2\",\"function\":{\"index\":0,\"name\":\"submit_answer\",\"arguments\":{\"prompt\":\"second answer\",\"is_answer\":true}}}]},\"done\":false}\n",
+            "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":1,\"eval_count\":2}\n",
+        );
+        let turn3 = concat!(
+            "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"Submitted.\"},\"done\":false}\n",
+            "{\"model\":\"test\",\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":1,\"eval_count\":2}\n",
+        );
+        let (addr, connections) = spawn_ollama_mock_bodies(vec![turn1, turn2, turn3]).await;
+
+        let mut config = crate::config::TenonConfig::default();
+        config.models.insert(
+            "default".to_string(),
+            test_model_with_base_url(format!("http://{addr}"), false),
+        );
+        let _override = crate::ConfigOverride::set(config);
+
+        let args = SearchDependencyCodeArgs {
+            prompt: "How does it parse?".to_string(),
+            language: SupportedLanguages::Rust,
+            dependency: "toml".to_string(),
+            version: None,
+        };
+        let mut context = ToolContext::new();
+        let mut call = SearchDependencyCode
+            .init_call(&mut context, args)
+            .await
+            .unwrap();
+        let mut lines = Vec::new();
+        if let Some(mut stream) = call.stream(&mut context) {
+            while let Some(line) = stream.next().await {
+                lines.push(line);
+            }
+        }
+        let result = call.result(&mut context).await;
+
+        let submit_count = lines
+            .iter()
+            .filter(|line| line.contains("submit_answer"))
+            .count();
+        assert_eq!(
+            submit_count, 1,
+            "submit_answer must be called once, progress lines: {lines:#?}"
+        );
+        assert_eq!(
+            connections.load(Ordering::SeqCst),
+            1,
+            "the model must not be called again after submit_answer"
+        );
+        assert_eq!(
+            result.unwrap(),
+            "first answer",
+            "the returned answer must be the submitted one, not a later submission"
         );
     }
 }
