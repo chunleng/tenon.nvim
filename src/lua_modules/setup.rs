@@ -89,8 +89,7 @@ mod tests {
         let conf = Dictionary::from_iter([("agent", Object::from(agent_category))]);
 
         let err = deserialize_user_config(Object::from(conf))
-            .err()
-            .expect("invalid type for agent.definitions.main.model should reject");
+            .expect_err("invalid type for agent.definitions.main.model should reject");
 
         assert!(
             err.to_string().contains("agent.definitions.main.model"),
@@ -120,8 +119,7 @@ mod tests {
         let conf = Dictionary::from_iter([("agent", Object::from(agent_category))]);
 
         let err = deserialize_user_config(Object::from(conf))
-            .err()
-            .expect("empty dictionary as a directive element should reject");
+            .expect_err("empty dictionary as a directive element should reject");
 
         assert!(
             err.to_string()
@@ -143,8 +141,7 @@ mod tests {
         let conf = Dictionary::from_iter([("model", Object::from(model))]);
 
         let err = deserialize_user_config(Object::from(conf))
-            .err()
-            .expect("model category missing `default` should reject");
+            .expect_err("model category missing `default` should reject");
         assert!(
             err.to_string().contains("model: missing field 'default'"),
             "got: {err}"
@@ -157,8 +154,7 @@ mod tests {
         let conf = Dictionary::from_iter([("model", Object::from(model))]);
 
         let err = deserialize_user_config(Object::from(conf))
-            .err()
-            .expect("model.default missing `text` should reject");
+            .expect_err("model.default missing `text` should reject");
         assert!(
             err.to_string()
                 .contains("model.default: missing field 'text'"),
@@ -189,8 +185,7 @@ mod tests {
         let conf = Dictionary::from_iter([("agent", Object::from(agent))]);
 
         let err = deserialize_user_config(Object::from(conf))
-            .err()
-            .expect("agent category missing `definitions` should reject");
+            .expect_err("agent category missing `definitions` should reject");
         assert!(
             err.to_string()
                 .contains("agent: missing field 'definitions'"),
@@ -211,8 +206,7 @@ mod tests {
         )]);
 
         let err = deserialize_user_config(Object::from(conf))
-            .err()
-            .expect("unknown hook type variant should reject during deserialization");
+            .expect_err("unknown hook type variant should reject during deserialization");
 
         assert!(err.to_string().contains("hooks[0].type"), "got: {err}");
     }
@@ -385,8 +379,7 @@ mod tests {
             ),
         ] {
             let err = deserialize_user_config(table(vec![("choreos", category)]))
-                .err()
-                .expect("invalid choreo definition should reject");
+                .expect_err("invalid choreo definition should reject");
             assert!(err.to_string().contains(expected), "got: {err}");
         }
 
@@ -397,8 +390,7 @@ mod tests {
                 table(vec![("description", Object::from("Greets"))]),
             )]),
         )]))
-        .err()
-        .expect("old `choreo` key should reject");
+        .expect_err("old `choreo` key should reject");
         assert!(
             err.to_string().contains("unknown field 'choreo'"),
             "got: {err}"

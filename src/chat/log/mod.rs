@@ -327,6 +327,400 @@ fn datetime_min() -> DateTime<Utc> {
     Utc.timestamp_nanos(0)
 }
 
+/// Properties of a chat log, used to classify it for RAG and context truncation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogProperties {
+    /// Rerunning is safe, because it has no side effects
+    pub idempotent: bool,
+    /// Tenon system logs (choreo management, work queue).
+    pub important: bool,
+}
+
+impl LogProperties {
+    /// Properties for logs whose classification is undeterminable: unknown
+    /// tools and invalid tool calls take the least important role.
+    pub const UNKNOWN: Self = Self {
+        idempotent: true,
+        important: false,
+    };
+}
+
+/// Serde fallback for persisted logs predating the `properties` field. No default trait on
+/// LogProperties to ensure explicit setting of the properties
+fn default_log_properties() -> LogProperties {
+    LogProperties {
+        idempotent: false,
+        important: false,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TenonLog {
+    #[serde(default = "zero")]
+    pub token_count: usize,
+    #[serde(default = "datetime_min")]
+    pub last_updated_at: DateTime<Utc>,
+    #[serde(default = "default_log_properties")]
+    pub properties: LogProperties,
+    #[serde(flatten)]
+    pub data: TenonLogData,
+}
+
+impl TenonLog {
+    pub fn new(data: TenonLogData) -> Self {
+        Self::new_with_properties(
+            data,
+            LogProperties {
+                idempotent: false,
+                important: true,
+            },
+        )
+    }
+
+    pub fn new_with_properties(data: TenonLogData, properties: LogProperties) -> Self {
+        let token_count = data.count_tokens();
+
+        Self {
+            data,
+            token_count,
+            properties,
+            last_updated_at: Utc::now(),
+        }
+    }
+
+    pub fn data(&self) -> &TenonLogData {
+        &self.data
+    }
+
+    /// Converts the log to a string for embedding.
+    pub fn to_embeddable_text(&self) -> String {
+        match &self.data {
+            TenonLogData::User(msg) => match msg {
+                TenonUserMessage::Text(text) => text.clone(),
+            },
+            TenonLogData::Image(image_log) => image_log.filepath().unwrap_or("").to_string(),
+            TenonLogData::Assistant(msg) => msg
+                .content
+                .iter()
+                .map(|c| match c {
+                    TenonAssistantMessageContent::Text(t) => t.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            TenonLogData::Tool(tool_log) => {
+                let mut text = format!(
+                    "Tool: {}\nArgs: {}",
+                    tool_log.tool_call.name, tool_log.tool_call.args
+                );
+                if let Some(result) = &tool_log.tool_result {
+                    match result {
+                        Ok(TenonToolResult::Text(t)) => {
+                            text.push_str(&format!("\nResult: {}", t.text));
+                        }
+                        Ok(TenonToolResult::Image(_)) => {
+                            text.push_str("\nResult: [Image]");
+                        }
+                        Err(e) => {
+                            text.push_str(&format!("\nError: {}", e.0));
+                        }
+                    }
+                }
+                text
+            }
+            TenonLogData::Question(question_log) => format!(
+                "Question: {}\nAnswer: {}",
+                question_log.question(),
+                question_log.answer()
+            ),
+            TenonLogData::Choreo(choreo_log) => choreo_log.id.clone(),
+        }
+    }
+
+    /// Recalculates the token count and updates last_updated_at.
+    pub fn refresh(&mut self) {
+        self.token_count = self.data.count_tokens();
+        self.last_updated_at = Utc::now();
+    }
+
+    /// Updates the tool result and recalculates token count.
+    /// Panics if this is not a Tool log.
+    pub fn set_tool_result(&mut self, result: Option<Result<TenonToolResult, TenonToolError>>) {
+        match &mut self.data {
+            TenonLogData::Tool(tool_log) => tool_log.tool_result = result,
+            _ => panic!("set_tool_result called on non-Tool TenonLog"),
+        }
+        self.refresh();
+    }
+
+    /// Appends streaming progress text to a Tool log. As in-progress text is
+    /// display-only (not part of LLM history), there's no need to count_tokens.
+    /// No-op if this is not a Tool log.
+    pub fn append_tool_progress(&mut self, text: &str) {
+        if let TenonLogData::Tool(tool_log) = &mut self.data {
+            tool_log.progress.extend(text.lines().map(str::to_string));
+            self.last_updated_at = Utc::now();
+        }
+    }
+
+    /// Appends reasoning text. As reasoning is omitted from token count, there's no need to
+    /// count_tokens
+    /// Returns true if an existing Assistant message was updated, false if a new one was created.
+    pub fn append_reasoning(&mut self, reasoning: &str) -> bool {
+        match &mut self.data {
+            TenonLogData::Assistant(msg) => {
+                match &mut msg.reasoning {
+                    Some(text) => text.push_str(reasoning),
+                    None => msg.reasoning = Some(reasoning.to_string()),
+                }
+                self.last_updated_at = Utc::now();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Appends text content and recalculates token count.
+    /// Returns true if an existing Assistant message was updated, false if a new one was created.
+    pub fn append_text(&mut self, text: &str) -> bool {
+        match &mut self.data {
+            TenonLogData::Assistant(msg) => {
+                if let Some(TenonAssistantMessageContent::Text(last_text)) = msg.content.last_mut()
+                {
+                    last_text.push_str(text);
+                    self.token_count += estimate_tokens(text);
+                } else {
+                    msg.content
+                        .push(TenonAssistantMessageContent::Text(text.to_string()));
+                    self.token_count = self.data.count_tokens();
+                }
+                self.last_updated_at = Utc::now();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Returns the token count for this log entry.
+    pub fn token_count(&self) -> usize {
+        self.token_count
+    }
+}
+
+impl TenonLogData {
+    /// Returns the role string for this log, used in the `<chat-history role="...">` tag.
+    pub fn role(&self) -> &'static str {
+        match self {
+            TenonLogData::User(_) => "user",
+            TenonLogData::Image(_) => "user",
+            TenonLogData::Assistant(_) => "assistant",
+            TenonLogData::Tool(_) => "tool",
+            TenonLogData::Choreo(_) => "choreo",
+            TenonLogData::Question(_) => "question",
+        }
+    }
+
+    /// Formats this log's content for detail display using level 3 markdown headers
+    /// for categories and plain text for content.
+    pub fn detail_lines(&self) -> Vec<String> {
+        fn plain(text: &str) -> Vec<String> {
+            text.lines().map(|l| l.to_string()).collect()
+        }
+
+        match self {
+            TenonLogData::User(TenonUserMessage::Text(text)) => plain(text),
+            TenonLogData::Image(image_log) => plain(&image_log.loaded_text()),
+            TenonLogData::Assistant(msg) => {
+                let mut lines = Vec::new();
+                if let Some(reasoning) = &msg.reasoning {
+                    lines.push("### Reasoning".to_string());
+                    lines.push(String::new());
+                    lines.extend(plain(reasoning));
+                    lines.push(String::new());
+                }
+                lines.push("### Text".to_string());
+                lines.push(String::new());
+                for content in &msg.content {
+                    match content {
+                        TenonAssistantMessageContent::Text(text) => lines.extend(plain(text)),
+                    }
+                }
+                lines
+            }
+            TenonLogData::Tool(log) => {
+                let mut lines = vec![
+                    "### Tool".to_string(),
+                    String::new(),
+                    log.tool_call.name.clone(),
+                ];
+                lines.push(String::new());
+                lines.push("### Args".to_string());
+                lines.push(String::new());
+                let args_yaml = serde_yaml::to_string(&log.tool_call.args)
+                    .unwrap_or_else(|_| log.tool_call.args.to_string());
+                lines.extend(plain(&format_yaml_block_scalars(&args_yaml)));
+                lines.push(String::new());
+                if !log.progress.is_empty() {
+                    lines.push("### Progress".to_string());
+                    lines.push(String::new());
+                    lines.extend(log.progress.iter().cloned());
+                    lines.push(String::new());
+                }
+                match &log.tool_result {
+                    None => {
+                        lines.push("### Result".to_string());
+                        lines.push(String::new());
+                        lines.push("(pending)".to_string());
+                    }
+                    Some(Ok(TenonToolResult::Text(text))) => {
+                        lines.push("### Result".to_string());
+                        lines.push(String::new());
+                        lines.extend(plain(&text.text));
+                    }
+                    Some(Ok(TenonToolResult::Image(_))) => {
+                        lines.push("### Result".to_string());
+                        lines.push(String::new());
+                        lines.push("[Image]".to_string());
+                    }
+                    Some(Err(err)) => {
+                        lines.push("### Error".to_string());
+                        lines.push(String::new());
+                        lines.extend(plain(&err.0));
+                    }
+                }
+                lines
+            }
+            TenonLogData::Choreo(log) => {
+                let move_display = log
+                    .r#move
+                    .map(|m| m.to_string())
+                    .unwrap_or_else(|| "(end)".to_string());
+                let mut lines = vec![
+                    "### ID".to_string(),
+                    String::new(),
+                    log.id.clone(),
+                    String::new(),
+                    "### Move".to_string(),
+                    String::new(),
+                    move_display,
+                    String::new(),
+                ];
+                lines.push("### Choreo Title".to_string());
+                lines.push(String::new());
+                lines.extend(plain(&log.content));
+                if log.tool_log.tool_call.name == "navigate_choreo" {
+                    if let Some(Ok(TenonToolResult::Text(text))) = &log.tool_log.tool_result {
+                        let output_text = serde_yaml::from_str::<serde_yaml::Value>(&text.text)
+                            .ok()
+                            .and_then(|parsed| {
+                                parsed
+                                    .get("artifact")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from)
+                            })
+                            .unwrap_or_else(|| text.text.clone());
+                        lines.push(String::new());
+                        lines.push("### Artifact (Previous Move)".to_string());
+                        lines.push(String::new());
+                        lines.extend(plain(&output_text));
+                    }
+                } else if log.tool_log.tool_call.name == "end_choreo" {
+                    // end_choreo carries its artifact in the call args, not the result
+                    let artifact = log
+                        .tool_log
+                        .tool_call
+                        .args
+                        .get("move_artifact")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("(none)");
+                    lines.push(String::new());
+                    lines.push("### Artifact (Final)".to_string());
+                    lines.push(String::new());
+                    lines.extend(plain(artifact));
+                }
+                lines
+            }
+            TenonLogData::Question(log) => {
+                let mut lines = vec!["### Question".to_string(), String::new()];
+                lines.extend(plain(log.question()));
+                lines.push(String::new());
+                lines.push("### Answer".to_string());
+                lines.push(String::new());
+                lines.extend(plain(log.answer()));
+                lines
+            }
+        }
+    }
+
+    fn count_tokens(&self) -> usize {
+        match self {
+            TenonLogData::User(msg) => match msg {
+                TenonUserMessage::Text(text) => estimate_tokens(text),
+            },
+            TenonLogData::Image(image_log) => match image_log {
+                // Mirrors the Tool arm: the call reaches the model, while image
+                // payloads have no simple token count
+                TenonImageLog::Tool(tool_log) => {
+                    estimate_tokens(&tool_log.tool_call.name)
+                        + estimate_tokens(&tool_log.tool_call.args.to_string())
+                }
+            },
+            TenonLogData::Assistant(msg) => {
+                // Reasoning is not counted because it's not used for sending request
+
+                msg.content
+                    .iter()
+                    .map(|c| match c {
+                        TenonAssistantMessageContent::Text(text) => estimate_tokens(text),
+                    })
+                    .sum::<usize>()
+            }
+            TenonLogData::Tool(log) => {
+                let call_tokens = estimate_tokens(&log.tool_call.name)
+                    + estimate_tokens(&log.tool_call.args.to_string());
+                let result_tokens = match &log.tool_result {
+                    None => 0,
+                    Some(Ok(res)) => match res {
+                        TenonToolResult::Text(text) => estimate_tokens(&text.text),
+                        TenonToolResult::Image(_) => 0, // Images don't have simple token count
+                    },
+                    Some(Err(err)) => estimate_tokens(&err.0),
+                };
+                call_tokens + result_tokens
+            }
+            TenonLogData::Choreo(log) => estimate_tokens(&log.system_content()),
+            TenonLogData::Question(log) => {
+                estimate_tokens(log.question()) + estimate_tokens(log.answer())
+            }
+        }
+    }
+}
+
+impl From<&TenonLog> for Vec<Message> {
+    fn from(value: &TenonLog) -> Self {
+        match &value.data {
+            TenonLogData::User(user_message) => vec![user_message.into()],
+            // Replayed as a tool call and result so the model can tell that
+            // read_image was called; the display text is not sent
+            TenonLogData::Image(image_log) => match image_log {
+                TenonImageLog::Tool(tool_log) => tool_log.into(),
+            },
+            TenonLogData::Assistant(assistant_message) => {
+                match Option::<Message>::from(assistant_message) {
+                    Some(x) => vec![x],
+                    None => vec![],
+                }
+            }
+            TenonLogData::Tool(tool_log) => tool_log.into(),
+            TenonLogData::Question(question_log) => question_log.all_messages(),
+            TenonLogData::Choreo(choreo_log) => {
+                vec![Message::System {
+                    content: choreo_log.system_content(),
+                }]
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -901,399 +1295,5 @@ mod tests {
             TenonToolLog::default(),
         )));
         assert_eq!(log.to_embeddable_text(), "c-1");
-    }
-}
-
-/// Properties of a chat log, used to classify it for RAG and context truncation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LogProperties {
-    /// Rerunning is safe, because it has no side effects
-    pub idempotent: bool,
-    /// Tenon system logs (choreo management, work queue).
-    pub important: bool,
-}
-
-impl LogProperties {
-    /// Properties for logs whose classification is undeterminable: unknown
-    /// tools and invalid tool calls take the least important role.
-    pub const UNKNOWN: Self = Self {
-        idempotent: true,
-        important: false,
-    };
-}
-
-/// Serde fallback for persisted logs predating the `properties` field. No default trait on
-/// LogProperties to ensure explicit setting of the properties
-fn default_log_properties() -> LogProperties {
-    LogProperties {
-        idempotent: false,
-        important: false,
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TenonLog {
-    #[serde(default = "zero")]
-    pub token_count: usize,
-    #[serde(default = "datetime_min")]
-    pub last_updated_at: DateTime<Utc>,
-    #[serde(default = "default_log_properties")]
-    pub properties: LogProperties,
-    #[serde(flatten)]
-    pub data: TenonLogData,
-}
-
-impl TenonLog {
-    pub fn new(data: TenonLogData) -> Self {
-        Self::new_with_properties(
-            data,
-            LogProperties {
-                idempotent: false,
-                important: true,
-            },
-        )
-    }
-
-    pub fn new_with_properties(data: TenonLogData, properties: LogProperties) -> Self {
-        let token_count = data.count_tokens();
-
-        Self {
-            data,
-            token_count,
-            properties,
-            last_updated_at: Utc::now(),
-        }
-    }
-
-    pub fn data(&self) -> &TenonLogData {
-        &self.data
-    }
-
-    /// Converts the log to a string for embedding.
-    pub fn to_embeddable_text(&self) -> String {
-        match &self.data {
-            TenonLogData::User(msg) => match msg {
-                TenonUserMessage::Text(text) => text.clone(),
-            },
-            TenonLogData::Image(image_log) => image_log.filepath().unwrap_or("").to_string(),
-            TenonLogData::Assistant(msg) => msg
-                .content
-                .iter()
-                .map(|c| match c {
-                    TenonAssistantMessageContent::Text(t) => t.clone(),
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-            TenonLogData::Tool(tool_log) => {
-                let mut text = format!(
-                    "Tool: {}\nArgs: {}",
-                    tool_log.tool_call.name, tool_log.tool_call.args
-                );
-                if let Some(result) = &tool_log.tool_result {
-                    match result {
-                        Ok(TenonToolResult::Text(t)) => {
-                            text.push_str(&format!("\nResult: {}", t.text));
-                        }
-                        Ok(TenonToolResult::Image(_)) => {
-                            text.push_str("\nResult: [Image]");
-                        }
-                        Err(e) => {
-                            text.push_str(&format!("\nError: {}", e.0));
-                        }
-                    }
-                }
-                text
-            }
-            TenonLogData::Question(question_log) => format!(
-                "Question: {}\nAnswer: {}",
-                question_log.question(),
-                question_log.answer()
-            ),
-            TenonLogData::Choreo(choreo_log) => choreo_log.id.clone(),
-        }
-    }
-
-    /// Recalculates the token count and updates last_updated_at.
-    pub fn refresh(&mut self) {
-        self.token_count = self.data.count_tokens();
-        self.last_updated_at = Utc::now();
-    }
-
-    /// Updates the tool result and recalculates token count.
-    /// Panics if this is not a Tool log.
-    pub fn set_tool_result(&mut self, result: Option<Result<TenonToolResult, TenonToolError>>) {
-        match &mut self.data {
-            TenonLogData::Tool(tool_log) => tool_log.tool_result = result,
-            _ => panic!("set_tool_result called on non-Tool TenonLog"),
-        }
-        self.refresh();
-    }
-
-    /// Appends streaming progress text to a Tool log. As in-progress text is
-    /// display-only (not part of LLM history), there's no need to count_tokens.
-    /// No-op if this is not a Tool log.
-    pub fn append_tool_progress(&mut self, text: &str) {
-        if let TenonLogData::Tool(tool_log) = &mut self.data {
-            tool_log.progress.extend(text.lines().map(str::to_string));
-            self.last_updated_at = Utc::now();
-        }
-    }
-
-    /// Appends reasoning text. As reasoning is omitted from token count, there's no need to
-    /// count_tokens
-    /// Returns true if an existing Assistant message was updated, false if a new one was created.
-    pub fn append_reasoning(&mut self, reasoning: &str) -> bool {
-        match &mut self.data {
-            TenonLogData::Assistant(msg) => {
-                match &mut msg.reasoning {
-                    Some(text) => text.push_str(reasoning),
-                    None => msg.reasoning = Some(reasoning.to_string()),
-                }
-                self.last_updated_at = Utc::now();
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Appends text content and recalculates token count.
-    /// Returns true if an existing Assistant message was updated, false if a new one was created.
-    pub fn append_text(&mut self, text: &str) -> bool {
-        match &mut self.data {
-            TenonLogData::Assistant(msg) => {
-                if let Some(TenonAssistantMessageContent::Text(last_text)) = msg.content.last_mut()
-                {
-                    last_text.push_str(text);
-                    self.token_count += estimate_tokens(text);
-                } else {
-                    msg.content
-                        .push(TenonAssistantMessageContent::Text(text.to_string()));
-                    self.token_count = self.data.count_tokens();
-                }
-                self.last_updated_at = Utc::now();
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Returns the token count for this log entry.
-    pub fn token_count(&self) -> usize {
-        self.token_count
-    }
-}
-
-impl TenonLogData {
-    /// Returns the role string for this log, used in the `<chat-history role="...">` tag.
-    pub fn role(&self) -> &'static str {
-        match self {
-            TenonLogData::User(_) => "user",
-            TenonLogData::Image(_) => "user",
-            TenonLogData::Assistant(_) => "assistant",
-            TenonLogData::Tool(_) => "tool",
-            TenonLogData::Choreo(_) => "choreo",
-            TenonLogData::Question(_) => "question",
-        }
-    }
-
-    /// Formats this log's content for detail display using level 3 markdown headers
-    /// for categories and plain text for content.
-    pub fn detail_lines(&self) -> Vec<String> {
-        fn plain(text: &str) -> Vec<String> {
-            text.lines().map(|l| l.to_string()).collect()
-        }
-
-        match self {
-            TenonLogData::User(TenonUserMessage::Text(text)) => plain(text),
-            TenonLogData::Image(image_log) => plain(&image_log.loaded_text()),
-            TenonLogData::Assistant(msg) => {
-                let mut lines = Vec::new();
-                if let Some(reasoning) = &msg.reasoning {
-                    lines.push("### Reasoning".to_string());
-                    lines.push(String::new());
-                    lines.extend(plain(reasoning));
-                    lines.push(String::new());
-                }
-                lines.push("### Text".to_string());
-                lines.push(String::new());
-                for content in &msg.content {
-                    match content {
-                        TenonAssistantMessageContent::Text(text) => lines.extend(plain(text)),
-                    }
-                }
-                lines
-            }
-            TenonLogData::Tool(log) => {
-                let mut lines = vec![
-                    "### Tool".to_string(),
-                    String::new(),
-                    log.tool_call.name.clone(),
-                ];
-                lines.push(String::new());
-                lines.push("### Args".to_string());
-                lines.push(String::new());
-                let args_yaml = serde_yaml::to_string(&log.tool_call.args)
-                    .unwrap_or_else(|_| log.tool_call.args.to_string());
-                lines.extend(plain(&format_yaml_block_scalars(&args_yaml)));
-                lines.push(String::new());
-                if !log.progress.is_empty() {
-                    lines.push("### Progress".to_string());
-                    lines.push(String::new());
-                    lines.extend(log.progress.iter().cloned());
-                    lines.push(String::new());
-                }
-                match &log.tool_result {
-                    None => {
-                        lines.push("### Result".to_string());
-                        lines.push(String::new());
-                        lines.push("(pending)".to_string());
-                    }
-                    Some(Ok(TenonToolResult::Text(text))) => {
-                        lines.push("### Result".to_string());
-                        lines.push(String::new());
-                        lines.extend(plain(&text.text));
-                    }
-                    Some(Ok(TenonToolResult::Image(_))) => {
-                        lines.push("### Result".to_string());
-                        lines.push(String::new());
-                        lines.push("[Image]".to_string());
-                    }
-                    Some(Err(err)) => {
-                        lines.push("### Error".to_string());
-                        lines.push(String::new());
-                        lines.extend(plain(&err.0));
-                    }
-                }
-                lines
-            }
-            TenonLogData::Choreo(log) => {
-                let move_display = log
-                    .r#move
-                    .map(|m| m.to_string())
-                    .unwrap_or_else(|| "(end)".to_string());
-                let mut lines = vec![
-                    "### ID".to_string(),
-                    String::new(),
-                    log.id.clone(),
-                    String::new(),
-                    "### Move".to_string(),
-                    String::new(),
-                    move_display,
-                    String::new(),
-                ];
-                lines.push("### Choreo Title".to_string());
-                lines.push(String::new());
-                lines.extend(plain(&log.content));
-                if log.tool_log.tool_call.name == "navigate_choreo" {
-                    if let Some(Ok(TenonToolResult::Text(text))) = &log.tool_log.tool_result {
-                        let output_text = serde_yaml::from_str::<serde_yaml::Value>(&text.text)
-                            .ok()
-                            .and_then(|parsed| {
-                                parsed
-                                    .get("artifact")
-                                    .and_then(|v| v.as_str())
-                                    .map(String::from)
-                            })
-                            .unwrap_or_else(|| text.text.clone());
-                        lines.push(String::new());
-                        lines.push("### Artifact (Previous Move)".to_string());
-                        lines.push(String::new());
-                        lines.extend(plain(&output_text));
-                    }
-                } else if log.tool_log.tool_call.name == "end_choreo" {
-                    // end_choreo carries its artifact in the call args, not the result
-                    let artifact = log
-                        .tool_log
-                        .tool_call
-                        .args
-                        .get("move_artifact")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("(none)");
-                    lines.push(String::new());
-                    lines.push("### Artifact (Final)".to_string());
-                    lines.push(String::new());
-                    lines.extend(plain(artifact));
-                }
-                lines
-            }
-            TenonLogData::Question(log) => {
-                let mut lines = vec!["### Question".to_string(), String::new()];
-                lines.extend(plain(log.question()));
-                lines.push(String::new());
-                lines.push("### Answer".to_string());
-                lines.push(String::new());
-                lines.extend(plain(log.answer()));
-                lines
-            }
-        }
-    }
-
-    fn count_tokens(&self) -> usize {
-        match self {
-            TenonLogData::User(msg) => match msg {
-                TenonUserMessage::Text(text) => estimate_tokens(text),
-            },
-            TenonLogData::Image(image_log) => match image_log {
-                // Mirrors the Tool arm: the call reaches the model, while image
-                // payloads have no simple token count
-                TenonImageLog::Tool(tool_log) => {
-                    estimate_tokens(&tool_log.tool_call.name)
-                        + estimate_tokens(&tool_log.tool_call.args.to_string())
-                }
-            },
-            TenonLogData::Assistant(msg) => {
-                // Reasoning is not counted because it's not used for sending request
-
-                msg.content
-                    .iter()
-                    .map(|c| match c {
-                        TenonAssistantMessageContent::Text(text) => estimate_tokens(text),
-                    })
-                    .sum::<usize>()
-            }
-            TenonLogData::Tool(log) => {
-                let call_tokens = estimate_tokens(&log.tool_call.name)
-                    + estimate_tokens(&log.tool_call.args.to_string());
-                let result_tokens = match &log.tool_result {
-                    None => 0,
-                    Some(Ok(res)) => match res {
-                        TenonToolResult::Text(text) => estimate_tokens(&text.text),
-                        TenonToolResult::Image(_) => 0, // Images don't have simple token count
-                    },
-                    Some(Err(err)) => estimate_tokens(&err.0),
-                };
-                call_tokens + result_tokens
-            }
-            TenonLogData::Choreo(log) => estimate_tokens(&log.system_content()),
-            TenonLogData::Question(log) => {
-                estimate_tokens(log.question()) + estimate_tokens(log.answer())
-            }
-        }
-    }
-}
-
-impl From<&TenonLog> for Vec<Message> {
-    fn from(value: &TenonLog) -> Self {
-        match &value.data {
-            TenonLogData::User(user_message) => vec![user_message.into()],
-            // Replayed as a tool call and result so the model can tell that
-            // read_image was called; the display text is not sent
-            TenonLogData::Image(image_log) => match image_log {
-                TenonImageLog::Tool(tool_log) => tool_log.into(),
-            },
-            TenonLogData::Assistant(assistant_message) => {
-                match Option::<Message>::from(assistant_message) {
-                    Some(x) => vec![x],
-                    None => vec![],
-                }
-            }
-            TenonLogData::Tool(tool_log) => tool_log.into(),
-            TenonLogData::Question(question_log) => question_log.all_messages(),
-            TenonLogData::Choreo(choreo_log) => {
-                vec![Message::System {
-                    content: choreo_log.system_content(),
-                }]
-            }
-        }
     }
 }

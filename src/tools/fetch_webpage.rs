@@ -218,6 +218,41 @@ async fn answer_with_prompt(markdown: &str, prompt: &str) -> Result<String, Tool
     Ok(response)
 }
 
+/// Check if Content-Type header indicates a PDF document.
+fn is_pdf_content_type(content_type: Option<&str>) -> bool {
+    content_type
+        .map(|ct| ct.to_lowercase().contains("application/pdf"))
+        .unwrap_or(false)
+}
+
+/// Process HTML content into markdown.
+fn process_html(html: &str) -> Result<String, ToolExecutionError> {
+    html_to_markdown_rs::convert(
+        html,
+        Some(ConversionOptions {
+            preprocessing: PreprocessingOptions {
+                enabled: true,
+                preset: PreprocessingPreset::Aggressive,
+                remove_navigation: true,
+                remove_forms: true,
+            },
+            ..Default::default()
+        }),
+    )
+    .map_err(|e| ToolExecutionError::other(format!("HTML→markdown failed: {}", e)))?
+    .content
+    .ok_or_else(|| ToolExecutionError::other("HTML→markdown produced no content"))
+}
+
+/// Process PDF bytes into markdown.
+fn process_pdf(bytes: bytes::Bytes) -> Result<String, ToolExecutionError> {
+    let doc = unpdf::parse_bytes(&bytes)
+        .map_err(|e| ToolExecutionError::other(format!("PDF parse failed: {}", e)))?;
+
+    unpdf::render::to_markdown(&doc, &unpdf::render::RenderOptions::default())
+        .map_err(|e| ToolExecutionError::other(format!("PDF→markdown failed: {}", e)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,39 +373,4 @@ mod tests {
             "PDF should contain 'Hello World', got: {result}"
         );
     }
-}
-
-/// Check if Content-Type header indicates a PDF document.
-fn is_pdf_content_type(content_type: Option<&str>) -> bool {
-    content_type
-        .map(|ct| ct.to_lowercase().contains("application/pdf"))
-        .unwrap_or(false)
-}
-
-/// Process HTML content into markdown.
-fn process_html(html: &str) -> Result<String, ToolExecutionError> {
-    html_to_markdown_rs::convert(
-        html,
-        Some(ConversionOptions {
-            preprocessing: PreprocessingOptions {
-                enabled: true,
-                preset: PreprocessingPreset::Aggressive,
-                remove_navigation: true,
-                remove_forms: true,
-            },
-            ..Default::default()
-        }),
-    )
-    .map_err(|e| ToolExecutionError::other(format!("HTML→markdown failed: {}", e)))?
-    .content
-    .ok_or_else(|| ToolExecutionError::other("HTML→markdown produced no content"))
-}
-
-/// Process PDF bytes into markdown.
-fn process_pdf(bytes: bytes::Bytes) -> Result<String, ToolExecutionError> {
-    let doc = unpdf::parse_bytes(&bytes)
-        .map_err(|e| ToolExecutionError::other(format!("PDF parse failed: {}", e)))?;
-
-    unpdf::render::to_markdown(&doc, &unpdf::render::RenderOptions::default())
-        .map_err(|e| ToolExecutionError::other(format!("PDF→markdown failed: {}", e)))
 }

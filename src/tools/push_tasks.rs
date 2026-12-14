@@ -165,12 +165,13 @@ mod tests {
             .await
             .expect("init_call should succeed");
 
-        let guard = queue.read().unwrap();
-        assert_eq!(guard.entries.len(), 1);
-        assert_eq!(guard.entries[0].group, "refactor");
-        assert_eq!(guard.entries[0].id, "fix X");
-        assert_eq!(guard.entries[0].details, "long X");
-        drop(guard);
+        {
+            let guard = queue.read().unwrap();
+            assert_eq!(guard.entries.len(), 1);
+            assert_eq!(guard.entries[0].group, "refactor");
+            assert_eq!(guard.entries[0].id, "fix X");
+            assert_eq!(guard.entries[0].details, "long X");
+        }
 
         let output = call
             .result(&mut context)
@@ -193,13 +194,14 @@ mod tests {
             .await
             .expect("init_call should succeed");
 
-        let guard = queue.read().unwrap();
-        assert_eq!(guard.entries.len(), 2);
-        assert_eq!(guard.entries[0].group, "docs");
-        assert_eq!(guard.entries[0].id, "a");
-        assert_eq!(guard.entries[1].group, "docs");
-        assert_eq!(guard.entries[1].id, "b");
-        drop(guard);
+        {
+            let guard = queue.read().unwrap();
+            assert_eq!(guard.entries.len(), 2);
+            assert_eq!(guard.entries[0].group, "docs");
+            assert_eq!(guard.entries[0].id, "a");
+            assert_eq!(guard.entries[1].group, "docs");
+            assert_eq!(guard.entries[1].id, "b");
+        }
 
         let output = call
             .result(&mut context)

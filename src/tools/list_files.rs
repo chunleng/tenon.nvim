@@ -375,7 +375,7 @@ mod tests {
             .expect_err("nonexistent directory should error");
         assert!(
             err.to_string()
-                .contains(&format!("Directory '{}' not found", format!("./{missing}"))),
+                .contains(&format!("Directory './{missing}' not found")),
             "not-found error should name the cwd-relative path, got: {err}"
         );
     }

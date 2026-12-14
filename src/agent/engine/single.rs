@@ -34,7 +34,7 @@ impl SingleTextResponseEngine {
                 Ok(StreamItem::Text { text }) => {
                     if !was_text {
                         was_text = true;
-                        full_text = String::new();
+                        full_text.clear();
                     }
                     full_text.push_str(&text);
                 }

@@ -906,7 +906,7 @@ mod tests {
             choreos: None,
         };
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("model.definitions.bad: unknown connector: nonexistent"),
@@ -919,7 +919,7 @@ mod tests {
         let mut config = complete_config();
         config.model.as_mut().unwrap().default.text = "smart".to_string();
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("model.default.text: unknown model: smart"),
@@ -1032,7 +1032,7 @@ mod tests {
             .unwrap()
             .model = model_ref("nonexistent");
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("agent.definitions.main: unknown model: nonexistent"),
@@ -1073,7 +1073,7 @@ mod tests {
             },
         ];
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string().contains(
                 "agent.definitions.main.directive[2]: System directive 'Does Not Exist' not found"
@@ -1087,7 +1087,7 @@ mod tests {
         let mut config = complete_config();
         config.model = None;
         config.agent = None;
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string().contains(
                 "no models configured: define models in `model.definitions` and set `model.default.text`"
@@ -1143,7 +1143,7 @@ mod tests {
             "associate".into(),
             serde_json::from_str(r#"{"model":{"id":"fast"}}"#).unwrap(),
         );
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("agent.definitions.associate: reserved agent name"),
@@ -1172,7 +1172,7 @@ mod tests {
         let mut config = complete_config();
         config.agent.as_mut().unwrap().default = Some("worker".to_string());
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("agent.default: unknown agent: worker"),
@@ -1292,7 +1292,7 @@ mod tests {
             web_search: None,
         });
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("tools.run_command.check_models[1]: unknown model: nonexistent"),
@@ -1308,7 +1308,7 @@ mod tests {
             prompt: None,
         });
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("title.model: unknown model: nonexistent"),
@@ -1347,7 +1347,7 @@ mod tests {
             run_command: None,
             web_search: None,
         });
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("tools.read_image.fallback_model: unknown model: nonexistent"),
@@ -1363,7 +1363,7 @@ mod tests {
             run_command: None,
             web_search: None,
         });
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("tools.read_image.fallback_model: model 'fast' must support vision"),
@@ -1383,7 +1383,7 @@ mod tests {
             web_search: None,
         });
 
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("tools.fetch_webpage.model: unknown model: nonexistent"),
@@ -1682,7 +1682,7 @@ mod tests {
         ] {
             let mut config = complete_config();
             config.choreos = Some(choreo_category(serde_json::json!({ id: definition })));
-            let err = TenonConfig::try_from(config).err().expect("should reject");
+            let err = TenonConfig::try_from(config).expect_err("should reject");
             assert!(
                 err.to_string().contains(expected),
                 "expected `{expected}`, got: {err}"
@@ -1703,8 +1703,7 @@ mod tests {
             );
         }
         let err = serde_json::from_value::<GotoTargetUserConfig>(serde_json::json!("sideways"))
-            .err()
-            .expect("should reject");
+            .expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("data did not match any variant of untagged enum"),
@@ -1723,7 +1722,7 @@ mod tests {
             .get_mut("main")
             .unwrap()
             .choreos = vec!["implement_code".into(), "nope".into()];
-        let err = TenonConfig::try_from(config).err().expect("should reject");
+        let err = TenonConfig::try_from(config).expect_err("should reject");
         assert!(
             err.to_string()
                 .contains("agent.definitions.main.choreos[1]: unknown choreo: nope"),

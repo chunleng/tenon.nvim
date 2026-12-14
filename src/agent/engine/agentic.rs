@@ -694,8 +694,8 @@ mod tests {
         assert_eq!(names, vec!["read_file", "edit_file"]);
         // Caller-provided tools must be wired into the chat adapter.
         let adapter_names = agent_tool_names(&mut engine).await;
-        assert!(adapter_names.contains(&"read_file".to_string()));
-        assert!(adapter_names.contains(&"edit_file".to_string()));
+        assert!(adapter_names.iter().any(|name| name == "read_file"));
+        assert!(adapter_names.iter().any(|name| name == "edit_file"));
     }
 
     #[tokio::test]
@@ -743,7 +743,8 @@ mod tests {
         assert!(
             agent_tool_names(&mut engine)
                 .await
-                .contains(&"read_image".to_string()),
+                .iter()
+                .any(|name| name == "read_image"),
             "vision model should have read_image as a system tool"
         );
     }
@@ -761,7 +762,8 @@ mod tests {
         assert!(
             !agent_tool_names(&mut engine)
                 .await
-                .contains(&"read_image".to_string()),
+                .iter()
+                .any(|name| name == "read_image"),
             "non-vision model should not have read_image"
         );
     }
@@ -784,7 +786,8 @@ mod tests {
         assert!(
             agent_tool_names(&mut engine)
                 .await
-                .contains(&"read_image".to_string()),
+                .iter()
+                .any(|name| name == "read_image"),
             "non-vision model with a fallback vision model should have read_image"
         );
     }
@@ -805,7 +808,8 @@ mod tests {
         assert!(
             agent_tool_names(&mut engine)
                 .await
-                .contains(&"read_image".to_string()),
+                .iter()
+                .any(|name| name == "read_image"),
             "vision model should have read_image as a system tool"
         );
 
@@ -814,7 +818,8 @@ mod tests {
         assert!(
             !agent_tool_names(&mut engine)
                 .await
-                .contains(&"read_image".to_string()),
+                .iter()
+                .any(|name| name == "read_image"),
             "switching to a non-vision model should drop read_image"
         );
 
@@ -823,7 +828,8 @@ mod tests {
         assert!(
             agent_tool_names(&mut engine)
                 .await
-                .contains(&"read_image".to_string()),
+                .iter()
+                .any(|name| name == "read_image"),
             "switching back to a vision model should restore read_image"
         );
     }

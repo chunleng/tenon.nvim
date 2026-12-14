@@ -232,9 +232,11 @@ mod tests {
         assert!(result.is_ok());
 
         // Verify that choreo move was updated
-        let guard = active.read().unwrap();
-        let active_choreo = guard.as_ref().unwrap();
-        assert_eq!(active_choreo.r#move, 2);
+        {
+            let guard = active.read().unwrap();
+            let active_choreo = guard.as_ref().unwrap();
+            assert_eq!(active_choreo.r#move, 2);
+        }
 
         // convert_log swaps the Tool log in place for a Choreo log carrying the tool log
         let tool_log = crate::chat::TenonToolLog {
