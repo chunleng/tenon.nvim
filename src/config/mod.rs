@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use serde::Deserialize;
 
@@ -90,6 +90,8 @@ pub struct TenonConfig {
     pub directory: String,
     pub title: TitleConfig,
     pub hooks: Vec<crate::hooks::Hook>,
+    /// User-defined choreos from `choreos`, keyed by id.
+    pub choreos: HashMap<String, Arc<crate::chat::choreo::Choreo>>,
 }
 
 #[cfg(test)]
@@ -156,6 +158,7 @@ impl Default for TenonConfig {
             directory: ".tenon".to_string(),
             title: TitleConfig::default(),
             hooks: vec![],
+            choreos: HashMap::new(),
         }
     }
 }

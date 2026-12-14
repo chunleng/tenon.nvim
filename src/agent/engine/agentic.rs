@@ -269,6 +269,7 @@ impl AgenticStreamEngine {
                     // Look beyond the current agent's catalog so an active choreo can
                     // resume after an agent switch, even if the new agent doesn't offer it.
                     .or_else(|| crate::get_choreo_registry().get(&id).cloned())
+                    .or_else(|| crate::get_application_config().choreos.get(&id).cloned())
                     .or_else(|| {
                         project_skills::cached()
                             .iter()

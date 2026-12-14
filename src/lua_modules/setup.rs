@@ -58,7 +58,9 @@ fn deserialize_user_config(conf: Object) -> Result<TenonUserConfig, nvim_oxi::Er
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::user::{GotoKeyword, GotoTargetUserConfig, InstructionUserConfig};
     use nvim_oxi::Array;
+    use std::path::Path;
 
     #[test]
     fn deserialize_error_includes_field_path() {
@@ -213,5 +215,193 @@ mod tests {
             .expect("unknown hook type variant should reject during deserialization");
 
         assert!(err.to_string().contains("hooks[0].type"), "got: {err}");
+    }
+
+    fn table(entries: Vec<(&str, Object)>) -> Object {
+        Object::from(Dictionary::from_iter(entries))
+    }
+
+    fn array(items: Vec<Object>) -> Object {
+        Object::from(Array::from_iter(items))
+    }
+
+    fn goto_entry(to: Object, extra: Vec<(&str, Object)>) -> Object {
+        let mut entries = vec![("to", to)];
+        entries.extend(extra);
+        table(entries)
+    }
+
+    fn choreo_category(definition: Vec<(&str, Object)>) -> Object {
+        table(vec![("greet", table(definition))])
+    }
+
+    #[test]
+    fn deserialize_choreos_category() {
+        let category = choreo_category(vec![
+            ("description", Object::from("Greets")),
+            (
+                "moves",
+                array(vec![
+                    table(vec![
+                        ("title", Object::from("Ask")),
+                        ("instruction", Object::from("Hello")),
+                        (
+                            "goto",
+                            array(vec![
+                                goto_entry(
+                                    Object::from(2i64),
+                                    vec![
+                                        ("condition", Object::from("again")),
+                                        ("output_to_choreo_memory", Object::from("note")),
+                                    ],
+                                ),
+                                goto_entry(Object::from("end"), vec![]),
+                            ]),
+                        ),
+                    ]),
+                    table(vec![
+                        ("title", Object::from("Bye")),
+                        (
+                            "instruction",
+                            table(vec![("file", Object::from("farewell.md"))]),
+                        ),
+                    ]),
+                ]),
+            ),
+        ]);
+
+        let parsed = deserialize_user_config(table(vec![("choreos", category)]))
+            .expect("valid choreo definitions deserialize");
+        let definitions = parsed.choreos.unwrap();
+        assert_eq!(definitions.len(), 1);
+        let greet = &definitions["greet"];
+        assert!(greet.title.is_none());
+        assert_eq!(greet.description, "Greets");
+        assert_eq!(greet.moves.len(), 2);
+        assert!(
+            matches!(&greet.moves[0].instruction, InstructionUserConfig::Text(text) if text == "Hello")
+        );
+        assert!(matches!(
+            greet.moves[0].goto.as_slice(),
+            [first, last]
+                if matches!(&first.to, GotoTargetUserConfig::Move(2))
+                    && first.condition.as_deref() == Some("again")
+                    && first.output_to_choreo_memory.as_deref() == Some("note")
+                    && matches!(&last.to, GotoTargetUserConfig::Keyword(GotoKeyword::End))
+                    && last.condition.is_none()
+        ));
+        assert!(matches!(
+            &greet.moves[1].instruction,
+            InstructionUserConfig::File { file } if file == Path::new("farewell.md")
+        ));
+        assert!(greet.moves[1].goto.is_empty());
+    }
+
+    #[test]
+    fn deserialize_error_names_choreo_definition_paths() {
+        let instruction = || table(vec![("instruction", Object::from("Hello"))]);
+        let a_move = |extra: Vec<(&str, Object)>| {
+            let mut entries = vec![("title", Object::from("Ask"))];
+            entries.extend(extra);
+            table(entries)
+        };
+        let goto = |entries: Vec<Object>| ("goto", array(entries));
+        for (category, expected) in [
+            (
+                choreo_category(vec![
+                    ("description", Object::from("Greets")),
+                    ("titel", Object::from("Typo")),
+                    (
+                        "moves",
+                        array(vec![a_move(vec![("instruction", Object::from("Hello"))])]),
+                    ),
+                ]),
+                "choreos.greet.titel: unknown field 'titel'",
+            ),
+            (
+                choreo_category(vec![
+                    ("description", Object::from("Greets")),
+                    ("moves", array(vec![instruction()])),
+                ]),
+                "choreos.greet.moves[0]: missing field 'title'",
+            ),
+            (
+                choreo_category(vec![
+                    ("description", Object::from("Greets")),
+                    (
+                        "moves",
+                        array(vec![
+                            a_move(vec![("instruction", Object::from("Hello"))]),
+                            table(vec![("title", Object::from("Bye"))]),
+                        ]),
+                    ),
+                ]),
+                "choreos.greet.moves[1]: missing field 'instruction'",
+            ),
+            (
+                choreo_category(vec![
+                    ("description", Object::from("Greets")),
+                    (
+                        "moves",
+                        array(vec![a_move(vec![
+                            ("instruction", Object::from("Hello")),
+                            goto(vec![
+                                goto_entry(Object::from("end"), vec![]),
+                                goto_entry(Object::from(2i64), vec![("cond", Object::from("c"))]),
+                            ]),
+                        ])]),
+                    ),
+                ]),
+                "choreos.greet.moves[0].goto[1].cond: unknown field 'cond'",
+            ),
+            (
+                choreo_category(vec![
+                    ("description", Object::from("Greets")),
+                    (
+                        "moves",
+                        array(vec![a_move(vec![
+                            ("instruction", Object::from("Hello")),
+                            goto(vec![goto_entry(Object::from(true), vec![])]),
+                        ])]),
+                    ),
+                ]),
+                "choreos.greet.moves[0].goto[0].to",
+            ),
+            (
+                choreo_category(vec![
+                    ("description", Object::from("Greets")),
+                    (
+                        "moves",
+                        array(vec![a_move(vec![(
+                            "instruction",
+                            table(vec![
+                                ("file", Object::from("farewell.md")),
+                                ("extra", Object::from(1i64)),
+                            ]),
+                        )])]),
+                    ),
+                ]),
+                "choreos.greet.moves[0].instruction",
+            ),
+        ] {
+            let err = deserialize_user_config(table(vec![("choreos", category)]))
+                .err()
+                .expect("invalid choreo definition should reject");
+            assert!(err.to_string().contains(expected), "got: {err}");
+        }
+
+        let err = deserialize_user_config(table(vec![(
+            "choreo",
+            table(vec![(
+                "greet",
+                table(vec![("description", Object::from("Greets"))]),
+            )]),
+        )]))
+        .err()
+        .expect("old `choreo` key should reject");
+        assert!(
+            err.to_string().contains("unknown field 'choreo'"),
+            "got: {err}"
+        );
     }
 }

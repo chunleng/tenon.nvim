@@ -1,10 +1,14 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
+use heck::ToTitleCase;
 use nvim_oxi::{api::types::LogLevel, serde::DeserializeError};
 use serde::Deserialize;
 
 use crate::{
-    chat::TenonAgent,
+    chat::{
+        TenonAgent,
+        choreo::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction},
+    },
     clients::{ApiKey, ProviderConfig, SelectedModel, SupportedModels},
     config::{TenonConfig, TitleConfig, ToolsConfig, WebSearchConfig, WhitelistEntry},
     directive::{Directive, DirectiveSource, PresetContent},
@@ -21,6 +25,59 @@ pub struct TenonUserConfig {
     pub directory: Option<String>,
     pub title: Option<TitleUserConfig>,
     pub hooks: Option<Vec<HookUserConfig>>,
+    pub choreos: Option<HashMap<String, ChoreoDefinitionUserConfig>>,
+}
+
+/// A user-defined choreo definition.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoreoDefinitionUserConfig {
+    pub title: Option<String>,
+    pub description: String,
+    pub moves: Vec<ChoreoMoveUserConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoreoMoveUserConfig {
+    pub title: String,
+    pub instruction: InstructionUserConfig,
+    #[serde(default)]
+    pub goto: Vec<ChoreoGotoUserConfig>,
+}
+
+/// A move instruction: inline text, or a Markdown file path.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum InstructionUserConfig {
+    Text(String),
+    File { file: PathBuf },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoreoGotoUserConfig {
+    pub to: GotoTargetUserConfig,
+    #[serde(default)]
+    pub condition: Option<String>,
+    #[serde(default)]
+    pub output_to_choreo_memory: Option<String>,
+}
+
+/// A goto target: a move number, or the keyword `next` or `end`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum GotoTargetUserConfig {
+    Move(usize),
+    Keyword(GotoKeyword),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum GotoKeyword {
+    #[serde(rename = "next")]
+    Next,
+    #[serde(rename = "end")]
+    End,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -223,6 +280,109 @@ impl TryFrom<DirectiveConfig> for Directive {
     }
 }
 
+/// Builds the runtime choreo for `choreos.<id>`; every error names that path.
+fn resolve_choreo(
+    id: &str,
+    definition: ChoreoDefinitionUserConfig,
+) -> Result<Choreo, nvim_oxi::Error> {
+    let ChoreoDefinitionUserConfig {
+        title,
+        description,
+        moves,
+    } = definition;
+    let total_moves = moves.len();
+    if crate::get_choreo_registry().contains_key(id) {
+        return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+            msg: format!("choreos.{id}: id collides with a built-in choreo"),
+        }));
+    }
+    if title.as_ref().is_some_and(|title| title.trim().is_empty()) {
+        return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+            msg: format!("choreos.{id}.title: must not be blank"),
+        }));
+    }
+    if description.trim().is_empty() {
+        return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+            msg: format!("choreos.{id}.description: must not be blank"),
+        }));
+    }
+    if total_moves == 0 {
+        return Err(nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+            msg: format!("choreos.{id}.moves: at least one move is required"),
+        }));
+    }
+    let moves: Vec<Move> = moves
+        .into_iter()
+        .enumerate()
+        .map(|(i, ChoreoMoveUserConfig { title, instruction, goto })| {
+            let path = format!("choreos.{id}.moves[{i}]");
+            let reject = |msg: String| nvim_oxi::Error::Deserialize(DeserializeError::Custom { msg });
+            if title.trim().is_empty() {
+                return Err(reject(format!("{path}.title: must not be blank")));
+            }
+            let instruction = match instruction {
+                InstructionUserConfig::Text(text) => {
+                    if text.trim().is_empty() {
+                        return Err(reject(format!("{path}.instruction: must not be blank")));
+                    }
+                    Instruction::Text(text)
+                }
+                InstructionUserConfig::File { file } => Instruction::File { file },
+            };
+            let goto_count = goto.len();
+            let goto_instructions = goto
+                .into_iter()
+                .enumerate()
+                .map(|(j, ChoreoGotoUserConfig { to, condition, output_to_choreo_memory })| {
+                    let path = format!("{path}.goto[{j}]");
+                    if j < goto_count - 1 && condition.is_none() {
+                        return Err(reject(format!(
+                            "{path}: `condition` is required on every goto entry except the last"
+                        )));
+                    }
+                    let to = match to {
+                        GotoTargetUserConfig::Move(number) => {
+                            if !(1..=total_moves).contains(&number) {
+                                return Err(reject(format!(
+                                    "{path}.to: move {number} does not exist in choreo '{id}' with {total_moves} moves"
+                                )));
+                            }
+                            if number > i + 2 {
+                                return Err(reject(format!(
+                                    "{path}.to: move {number} is more than one move ahead of move {}",
+                                    i + 1
+                                )));
+                            }
+                            GotoMove::Move(number)
+                        }
+                        GotoTargetUserConfig::Keyword(keyword) => match keyword {
+                            GotoKeyword::Next => GotoMove::Next,
+                            GotoKeyword::End => GotoMove::EndChoreo,
+                        },
+                    };
+                    Ok(MoveGotoInstruction {
+                        to,
+                        condition,
+                        output_to_choreo_memory,
+                    })
+                })
+                .collect::<Result<Vec<_>, nvim_oxi::Error>>()?;
+            Ok(Move {
+                title,
+                instruction,
+                goto_instructions,
+            })
+        })
+        .collect::<Result<Vec<_>, nvim_oxi::Error>>()?;
+
+    Ok(Choreo {
+        id: id.to_string(),
+        title: title.unwrap_or_else(|| id.to_title_case()),
+        moves,
+        description,
+    })
+}
+
 impl TryFrom<TenonUserConfig> for TenonConfig {
     type Error = nvim_oxi::Error;
     fn try_from(value: TenonUserConfig) -> Result<Self, Self::Error> {
@@ -235,6 +395,7 @@ impl TryFrom<TenonUserConfig> for TenonConfig {
             directory: ".tenon".to_string(),
             title: TitleConfig::default(),
             hooks: vec![],
+            choreos: HashMap::new(),
         };
 
         if let Some(connectors) = value.connectors {
@@ -279,6 +440,15 @@ impl TryFrom<TenonUserConfig> for TenonConfig {
             })
         })?;
 
+        if let Some(choreos) = value.choreos {
+            conf.choreos = choreos
+                .into_iter()
+                .map(|(id, definition)| {
+                    resolve_choreo(&id, definition).map(|choreo| (id, Arc::new(choreo)))
+                })
+                .collect::<Result<HashMap<_, _>, _>>()?;
+        }
+
         if let Some(agent) = value.agent {
             conf.agents = agent
                 .definitions
@@ -310,11 +480,25 @@ impl TryFrom<TenonUserConfig> for TenonConfig {
                             })
                         })
                         .collect::<Result<Vec<_>, _>>()?;
-                    let choreos: Vec<std::sync::Arc<crate::chat::choreo::Choreo>> = v
+                    let choreos: Vec<Arc<Choreo>> = v
                         .choreos
                         .into_iter()
-                        .filter_map(|id| crate::get_choreo_registry().get(&id).cloned())
-                        .collect();
+                        .enumerate()
+                        .map(|(i, id)| {
+                            conf.choreos
+                                .get(&id)
+                                .cloned()
+                                .or_else(|| crate::get_choreo_registry().get(&id).cloned())
+                                .ok_or_else(|| {
+                                    nvim_oxi::Error::Deserialize(DeserializeError::Custom {
+                                        msg: format!(
+                                            "agent.definitions.{}.choreos[{i}]: unknown choreo: {id}",
+                                            k
+                                        ),
+                                    })
+                                })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
                     Ok((
                         k,
                         TenonAgent::new(
@@ -468,6 +652,7 @@ mod tests {
     use super::*;
     use crate::clients::ProviderKind;
     use crate::config::WhitelistMatch;
+    use std::path::Path;
 
     /// A bare user-selected model reference: registry id with no overrides.
     fn model_ref(id: &str) -> Model {
@@ -517,6 +702,7 @@ mod tests {
             directory: None,
             title: None,
             hooks: None,
+            choreos: None,
         }
     }
 
@@ -717,6 +903,7 @@ mod tests {
             directory: None,
             title: None,
             hooks: None,
+            choreos: None,
         };
 
         let err = TenonConfig::try_from(config).err().expect("should reject");
@@ -819,6 +1006,7 @@ mod tests {
             directory: None,
             title: None,
             hooks: None,
+            choreos: None,
         };
 
         let result = TenonConfig::try_from(config).unwrap();
@@ -1331,5 +1519,215 @@ mod tests {
         let result = Directive::try_from(config);
         assert!(result.is_err());
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    }
+
+    /// A `choreos` config category parsed from JSON over the given definitions.
+    fn choreo_category(
+        definitions: serde_json::Value,
+    ) -> HashMap<String, ChoreoDefinitionUserConfig> {
+        serde_json::from_value(definitions).unwrap()
+    }
+
+    fn choreo_ids(agent: &TenonAgent) -> Vec<&str> {
+        agent
+            .choreos
+            .iter()
+            .map(|choreo| choreo.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn try_from_choreo_resolves_definitions_and_offers_them_to_listed_agents_only() {
+        let mut config = complete_config();
+        config.choreos = Some(choreo_category(serde_json::json!({
+            "greet": {
+                "description": "Greets the user",
+                "moves": [
+                    {"title": "Ask", "instruction": "Ask for a name"},
+                    {"title": "Bye", "instruction": {"file": "farewell.md"}, "goto": [{"to": "end"}]}
+                ]
+            },
+            "review_pr": {
+                "title": "Review PR",
+                "description": "Reviews a pull request",
+                "moves": [
+                    {"title": "Draft", "instruction": "Read the diff", "goto": [
+                        {"to": 2, "condition": "needs a fix", "output_to_choreo_memory": "findings"},
+                        {"to": "end"}
+                    ]},
+                    {"title": "Fix", "instruction": "Apply the findings"}
+                ]
+            }
+        })));
+        let agent = config.agent.as_mut().unwrap();
+        agent.definitions.get_mut("main").unwrap().choreos =
+            vec!["greet".into(), "implement_code".into()];
+        agent.definitions.insert(
+            "plain".into(),
+            serde_json::from_str(r#"{"model":{"id":"fast"}}"#).unwrap(),
+        );
+
+        let result = TenonConfig::try_from(config).unwrap();
+
+        // The title defaults to the id in title case.
+        let greet = &result.choreos["greet"];
+        assert_eq!(greet.id, "greet");
+        assert_eq!(greet.title, "Greet");
+        assert_eq!(greet.description, "Greets the user");
+        assert_eq!(greet.moves.len(), 2);
+        assert_eq!(greet.moves[0].title, "Ask");
+        assert!(greet.moves[0].goto_instructions.is_empty());
+        assert_eq!(
+            greet.moves[0].instruction.resolve().unwrap(),
+            "Ask for a name"
+        );
+        assert!(matches!(
+            &greet.moves[1].instruction,
+            Instruction::File { file } if file == Path::new("farewell.md")
+        ));
+        assert!(matches!(
+            greet.moves[1].goto_instructions.as_slice(),
+            [goto] if matches!(goto.to, GotoMove::EndChoreo)
+                && goto.condition.is_none()
+                && goto.output_to_choreo_memory.is_none()
+        ));
+
+        let review = &result.choreos["review_pr"];
+        assert_eq!(review.title, "Review PR");
+        assert!(matches!(
+            review.moves[0].goto_instructions.as_slice(),
+            [fix, end]
+                if matches!(fix.to, GotoMove::Move(2))
+                    && fix.condition.as_deref() == Some("needs a fix")
+                    && fix.output_to_choreo_memory.as_deref() == Some("findings")
+                    && matches!(end.to, GotoMove::EndChoreo)
+                    && end.condition.is_none()
+        ));
+        assert!(review.moves[1].goto_instructions.is_empty());
+
+        // Custom and built-in ids listed together are both offered; agents
+        // that omit the ids, including the associate, get neither.
+        assert_eq!(
+            choreo_ids(&result.agents["main"]),
+            ["greet", "implement_code"]
+        );
+        assert!(choreo_ids(&result.agents["plain"]).is_empty());
+        assert!(choreo_ids(&result.agents["associate"]).is_empty());
+    }
+
+    #[test]
+    fn try_from_choreo_rejects_invalid_definitions_naming_the_config_path() {
+        let one_move = serde_json::json!({"title": "A", "instruction": "Do it"});
+        let review_goto = |goto: serde_json::Value| {
+            serde_json::json!([
+                {"title": "A", "instruction": "Do it", "goto": goto},
+                {"title": "B", "instruction": "Again"}
+            ])
+        };
+        for (id, definition, expected) in [
+            (
+                "greet",
+                serde_json::json!({"description": "d", "moves": []}),
+                "choreos.greet.moves: at least one move is required",
+            ),
+            (
+                "greet",
+                serde_json::json!({"description": " ", "moves": [one_move.clone()]}),
+                "choreos.greet.description: must not be blank",
+            ),
+            (
+                "greet",
+                serde_json::json!({"title": " ", "description": "d", "moves": [one_move.clone()]}),
+                "choreos.greet.title: must not be blank",
+            ),
+            (
+                "greet",
+                serde_json::json!({"description": "d", "moves": [one_move.clone(), {"title": " ", "instruction": "x"}]}),
+                "choreos.greet.moves[1].title: must not be blank",
+            ),
+            (
+                "greet",
+                serde_json::json!({"description": "d", "moves": [{"title": "A", "instruction": "  "}]}),
+                "choreos.greet.moves[0].instruction: must not be blank",
+            ),
+            (
+                "review",
+                serde_json::json!({"description": "d", "moves": review_goto(serde_json::json!([{"to": 3, "condition": "c"}, {"to": "end"}]))}),
+                "choreos.review.moves[0].goto[0].to: move 3 does not exist in choreo 'review' with 2 moves",
+            ),
+            (
+                "review",
+                serde_json::json!({"description": "d", "moves": review_goto(serde_json::json!([{"to": 0, "condition": "c"}, {"to": "end"}]))}),
+                "choreos.review.moves[0].goto[0].to: move 0 does not exist",
+            ),
+            (
+                "review",
+                serde_json::json!({"description": "d", "moves": review_goto(serde_json::json!([{"to": 2}, {"to": "end"}]))}),
+                "choreos.review.moves[0].goto[0]: `condition` is required on every goto entry except the last",
+            ),
+            (
+                "review",
+                serde_json::json!({"description": "d", "moves": [
+                    {"title": "A", "instruction": "Do it", "goto": [{"to": 3, "condition": "c"}, {"to": "end"}]},
+                    {"title": "B", "instruction": "Again"},
+                    {"title": "C", "instruction": "More"}
+                ]}),
+                "choreos.review.moves[0].goto[0].to: move 3 is more than one move ahead of move 1",
+            ),
+            (
+                "implement_code",
+                serde_json::json!({"description": "d", "moves": [one_move.clone()]}),
+                "choreos.implement_code: id collides with a built-in choreo",
+            ),
+        ] {
+            let mut config = complete_config();
+            config.choreos = Some(choreo_category(serde_json::json!({ id: definition })));
+            let err = TenonConfig::try_from(config).err().expect("should reject");
+            assert!(
+                err.to_string().contains(expected),
+                "expected `{expected}`, got: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn goto_target_deserializes_only_move_numbers_and_keywords() {
+        for ok in [
+            serde_json::json!(2),
+            serde_json::json!("next"),
+            serde_json::json!("end"),
+        ] {
+            assert!(
+                serde_json::from_value::<GotoTargetUserConfig>(ok.clone()).is_ok(),
+                "should parse: {ok}"
+            );
+        }
+        let err = serde_json::from_value::<GotoTargetUserConfig>(serde_json::json!("sideways"))
+            .err()
+            .expect("should reject");
+        assert!(
+            err.to_string()
+                .contains("data did not match any variant of untagged enum"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn try_from_agent_error_on_unknown_choreo_id() {
+        let mut config = complete_config();
+        config
+            .agent
+            .as_mut()
+            .unwrap()
+            .definitions
+            .get_mut("main")
+            .unwrap()
+            .choreos = vec!["implement_code".into(), "nope".into()];
+        let err = TenonConfig::try_from(config).err().expect("should reject");
+        assert!(
+            err.to_string()
+                .contains("agent.definitions.main.choreos[1]: unknown choreo: nope"),
+            "got: {err}"
+        );
     }
 }

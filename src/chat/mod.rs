@@ -1187,4 +1187,169 @@ mod tests {
         assert_eq!(active.memory.get("key2"), Some(&"value2".to_string()));
         assert_eq!(active.memory.len(), 2);
     }
+
+    fn system_text(messages: &[rig::message::Message]) -> String {
+        messages
+            .iter()
+            .filter_map(|message| match message {
+                rig::message::Message::System { content } => Some(content.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn run_tool(
+        session: &mut ChatSession,
+        tool: impl Into<DynamicTool>,
+        args: serde_json::Value,
+    ) -> Result<rig::tool::ToolOutput, rig::tool::ToolExecutionError> {
+        futures::executor::block_on(tool.into().run_with(&mut session.engine.tool_context, args))
+    }
+
+    #[test]
+    fn custom_choreo_from_config_runs_and_resumes_under_another_agent() {
+        use crate::tools::ToolCore;
+        use crate::tools::navigate_choreo::NavigateChoreo;
+
+        in_workspace(
+            "custom_choreo_from_config_runs_and_resumes_under_another_agent",
+            || {
+                std::fs::write(
+                    "farewell.md",
+                    "---\ntitle: Farewell\n---\nSay goodbye <!-- draft --> politely\n",
+                )
+                .unwrap();
+                let choreo = Arc::new(choreo::Choreo {
+                    id: "greet".into(),
+                    title: "Greet".into(),
+                    description: "Greets the user".into(),
+                    moves: vec![
+                        choreo::Move {
+                            title: "Ask".into(),
+                            instruction: choreo::Instruction::Text(
+                                "<!-- draft --> Ask for a name".into(),
+                            ),
+                            goto_instructions: vec![choreo::MoveGotoInstruction {
+                                to: choreo::GotoMove::Next,
+                                condition: None,
+                                output_to_choreo_memory: Some("name".into()),
+                            }],
+                        },
+                        choreo::Move {
+                            title: "Say".into(),
+                            instruction: choreo::Instruction::File {
+                                file: "farewell.md".into(),
+                            },
+                            goto_instructions: vec![
+                                choreo::MoveGotoInstruction {
+                                    to: choreo::GotoMove::Move(1),
+                                    condition: Some("the name is missing".into()),
+                                    output_to_choreo_memory: None,
+                                },
+                                choreo::MoveGotoInstruction {
+                                    to: choreo::GotoMove::EndChoreo,
+                                    condition: None,
+                                    output_to_choreo_memory: None,
+                                },
+                            ],
+                        },
+                    ],
+                });
+                let mut config = get_application_config();
+                config.choreos.insert("greet".into(), Arc::clone(&choreo));
+                config.agents.get_mut("enabled").unwrap().choreos = vec![Arc::clone(&choreo)];
+                let _config = crate::ConfigOverride::set(config);
+
+                let mut session = ChatSession::with_agent_name("enabled".into()).unwrap();
+                let log_window = session.engine.log_handler.log_window.clone();
+                let plain = ChatSession::with_agent_name("disabled".into()).unwrap();
+                assert!(
+                    plain
+                        .engine
+                        .choreos()
+                        .iter()
+                        .all(|offered| offered.id != "greet")
+                );
+                let use_choreo = UseChoreo {
+                    choreos: session.engine.choreos(),
+                    active_choreo: session.engine.active_choreo.clone(),
+                };
+                assert!(use_choreo.description().contains("greet: Greets the user"));
+                run_tool(
+                    &mut session,
+                    TenonTool::new(use_choreo, log_window.clone()),
+                    serde_json::json!({"choreo_id": "greet"}),
+                )
+                .unwrap();
+
+                // The inline instruction is parsed like built-in text: frontmatter and
+                // comments are stripped; the next-move line is the move's own goto.
+                let (messages, _) =
+                    futures::executor::block_on(session.engine.request_messages(String::new()));
+                let first = system_text(&messages);
+                assert!(
+                    first.contains("Currently in \"Ask\" move of Greet choreo"),
+                    "{first}"
+                );
+                assert!(first.contains("Ask for a name"), "{first}");
+                assert!(!first.contains("draft"), "{first}");
+                assert!(first.contains("any → navigate_choreo move:2"), "{first}");
+
+                let navigate = TenonTool::new(
+                    NavigateChoreo {
+                        active_choreo: session.engine.active_choreo.clone(),
+                    },
+                    log_window,
+                );
+                run_tool(
+                    &mut session,
+                    navigate,
+                    serde_json::json!({"move": 2, "move_artifact": "Ada"}),
+                )
+                .unwrap();
+
+                // The file instruction resolves relative to the working directory, and the
+                // artifact left through the goto is readable as memory.
+                let (messages, _) =
+                    futures::executor::block_on(session.engine.request_messages(String::new()));
+                let second = system_text(&messages);
+                assert!(
+                    second.contains("Currently in \"Say\" move of Greet choreo"),
+                    "{second}"
+                );
+                assert!(second.contains("Say goodbye politely"), "{second}");
+                assert!(
+                    second.contains("<memory name=\"name\">Ada</memory>"),
+                    "{second}"
+                );
+                assert!(
+                    second.contains("the name is missing → navigate_choreo move:1"),
+                    "{second}"
+                );
+                assert!(second.contains("any → end_choreo"), "{second}");
+
+                let history = save_session(&session);
+                let mut restored = ChatSession::from_history(ChatHistory {
+                    agent_name: "disabled".into(),
+                    ..history
+                })
+                .unwrap();
+                {
+                    let active = restored.engine.active_choreo.read().unwrap();
+                    let active = active.as_ref().unwrap();
+                    assert_eq!(active.choreo.id, "greet");
+                    assert_eq!(active.r#move, 2);
+                }
+                let (messages, _) =
+                    futures::executor::block_on(restored.engine.request_messages(String::new()));
+                let resumed = system_text(&messages);
+                assert!(resumed.contains("Say goodbye politely"), "{resumed}");
+                assert!(
+                    resumed.contains("the name is missing → navigate_choreo move:1"),
+                    "{resumed}"
+                );
+            },
+        );
+    }
 }
