@@ -44,9 +44,9 @@ Never include unquoted keywords in assistant chat. Quoted or code-formatted keyw
 
 ### Resolving Contradicting Instructions
 If instructions contradict, prioritize in order:
-1. All text in this constitution (earlier text wins)
-2. Active `directive` tag (earlier text wins)
-3. User prompt
+1. User's latest chat log
+2. All text in this constitution (earlier text wins)
+3. Active `directive` tag (earlier text wins)
 4. `context` tag
 5. Tool descriptions
 6. User chat log (exclude `chat-history`, later wins)
