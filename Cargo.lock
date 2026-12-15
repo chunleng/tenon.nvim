@@ -3399,8 +3399,8 @@ dependencies = [
 
 [[package]]
 name = "rig"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "rig-agent",
  "rig-cassette",
@@ -3412,8 +3412,8 @@ dependencies = [
 
 [[package]]
 name = "rig-agent"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "async-stream",
  "futures",
@@ -3432,9 +3432,9 @@ dependencies = [
 
 [[package]]
 name = "rig-bedrock"
-version = "0.45.0"
+version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82934ebd6e5f646415652a784a5303209f099aa3299c92957d9294467913757a"
+checksum = "541c4c7ee32e03a05e1788d827043ef72e36efdef028ca140304a1ce52a5a65b"
 dependencies = [
  "async-stream",
  "aws-config",
@@ -3457,8 +3457,8 @@ dependencies = [
 
 [[package]]
 name = "rig-cassette"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -3470,8 +3470,8 @@ dependencies = [
 
 [[package]]
 name = "rig-core"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "async-stream",
  "base64 0.22.1",
@@ -3502,13 +3502,13 @@ dependencies = [
 
 [[package]]
 name = "rig-harness-protocol"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 
 [[package]]
 name = "rig-http"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "bytes",
  "futures",
@@ -3522,8 +3522,8 @@ dependencies = [
 
 [[package]]
 name = "rig-memory"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "base64 0.22.1",
  "memchr",
@@ -3536,8 +3536,8 @@ dependencies = [
 
 [[package]]
 name = "rig-reqwest"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "bytes",
  "futures",
@@ -3550,8 +3550,8 @@ dependencies = [
 
 [[package]]
 name = "rig-typesafeai"
-version = "0.45.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-current#0cd83935ce90651f9420cd91de4a38280880a26f"
+version = "0.46.0"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
 dependencies = [
  "http 1.4.0",
  "rig-core",
