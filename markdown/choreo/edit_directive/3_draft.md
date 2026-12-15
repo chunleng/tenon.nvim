@@ -4,7 +4,7 @@
    - Update: use the existing directive file
 2. Research online for how to best encourage the desired agent behavior, or what resources/knowledge are needed to solve the problem. This step is optional: if you have no good search idea, skip the search rather than forcing one
    - If you researched, ::tenon-chat:: The findings and a question about which, if any, to incorporate; wait for the user's decision
-3. Edit the target file to address the root cause from move 1, incorporating only the research findings the user chose. If updating an existing directive, modify it in place rather than rewriting from scratch
+3. Edit the target file to address the gap from move 1, incorporating only the research findings the user chose. If updating an existing directive, modify it in place rather than rewriting from scratch
 4. ::tenon-chat:: A summary of the current draft and how it addresses the root cause
 5. ::tenon-chat:: A question asking whether the user approves the current draft; wait for the user's reply
 6. Handle the reply:

@@ -13,7 +13,7 @@ pub fn choreo() -> Choreo {
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Next,
                     condition: None,
-                    output_to_choreo_memory: Some("root_cause".to_string()),
+                    output_to_choreo_memory: Some("gap".to_string()),
                 }],
             },
             Move {
@@ -49,6 +49,6 @@ pub fn choreo() -> Choreo {
                 }],
             },
         ],
-        description: "Create or update directives by investigating agent behavior problems, identifying root causes, and drafting targeted behavior-steering or knowledge-boosting rules".to_string(),
+        description: "Create or update directives by investigating agent behavior gaps (issues or missing actions) and drafting targeted behavior-steering or knowledge-boosting rules".to_string(),
     }
 }
