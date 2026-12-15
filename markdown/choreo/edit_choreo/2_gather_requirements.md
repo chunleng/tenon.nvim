@@ -14,8 +14,14 @@
 6. ::tenon-chat:: summary of the understood requirements, and confirm with the user before proceeding
    - If requirements changed, loop back to process step 5 (interview) and re-confirm
 
-## Requirements DON'Ts
-- Requirements describe what the choreo should accomplish, not how to structure it into moves; move design will happen later
+## Requirements Scope
+- Record only what the choreo should accomplish: its purpose, target behavior, expected outcomes, constraints, and side effects to avoid
+- Do not record how to achieve those outcomes at any level: move structure and per-move behavior, artifact names and shapes, file and config changes, and the wording of descriptions and instructions; the design and draft moves decide these later
+- Exception: an implementation detail the user states before the choreo is triggered or during the interview is recorded as the user's explicit decision, and the design and draft moves must honor it
+
+Example:
+- What (a requirement): "The choreo serves both issues and improvements without asking the user to classify the edit"
+- How (agent planning, stays out of requirements): "Move 1 asks three questions", "the artifact is renamed to gap"
 
 ## Interview Guide
 **What to explore**:
