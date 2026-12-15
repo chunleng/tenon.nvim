@@ -396,4 +396,41 @@ mod tests {
             "got: {err}"
         );
     }
+
+    #[test]
+    fn deserialize_error_on_text_directive_without_exactly_one_content() {
+        for directive in [
+            table(vec![
+                ("type", Object::from("text")),
+                ("id", Object::from("Custom")),
+                ("value", Object::from("inline")),
+                ("path", Object::from("notes.md")),
+            ]),
+            table(vec![
+                ("type", Object::from("text")),
+                ("id", Object::from("Custom")),
+            ]),
+        ] {
+            let agent = table(vec![
+                (
+                    "model",
+                    Object::from(table(vec![("id", Object::from("fast"))])),
+                ),
+                ("directive", array(vec![directive])),
+            ]);
+            let agent_category = table(vec![
+                ("definitions", table(vec![("main", Object::from(agent))])),
+                ("default", Object::from("main")),
+            ]);
+            let conf = table(vec![("agent", Object::from(agent_category))]);
+
+            let err = deserialize_user_config(Object::from(conf))
+                .expect_err("a text directive takes exactly one of `value` or `path`");
+            assert!(
+                err.to_string()
+                    .contains("agent.definitions.main.directive[0]"),
+                "got: {err}"
+            );
+        }
+    }
 }

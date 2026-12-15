@@ -26,7 +26,6 @@ pub enum PresetContent {
     Text(String),
 
     /// A preset file path.
-    #[allow(dead_code, reason = "Keep support for runtime file-backed presets")]
     File(PathBuf),
 }
 

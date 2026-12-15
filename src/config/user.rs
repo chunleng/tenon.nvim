@@ -229,14 +229,30 @@ impl Model {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum DirectiveSourceConfig {
-    /// An inline string, identified by an id.
-    Text { id: String, value: String },
+    /// A preset identified by an id, whose content is inline text or a file path.
+    Text(TextDirectiveConfig),
 
     /// File paths.
     File { paths: Vec<PathBuf> },
 
     /// Reference to a system directive by name.
     System { name: String },
+}
+
+/// A `text` directive: a preset id plus its inline text or file path.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TextDirectiveConfig {
+    pub id: String,
+    #[serde(flatten)]
+    pub content: TextContentConfig,
+}
+
+/// The content of a `text` directive: inline text or a single file path.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum TextContentConfig {
+    Value { value: String },
+    Path { path: PathBuf },
 }
 
 /// A directive as provided in user configuration, with an optional condition.
@@ -255,10 +271,15 @@ impl TryFrom<DirectiveConfig> for Directive {
 
     fn try_from(config: DirectiveConfig) -> Result<Self, Self::Error> {
         let source = match config.source {
-            DirectiveSourceConfig::Text { id, value } => DirectiveSource::Preset {
-                id,
-                content: PresetContent::Text(value),
-            },
+            DirectiveSourceConfig::Text(TextDirectiveConfig { id, content }) => {
+                DirectiveSource::Preset {
+                    id,
+                    content: match content {
+                        TextContentConfig::Value { value } => PresetContent::Text(value),
+                        TextContentConfig::Path { path } => PresetContent::File(path),
+                    },
+                }
+            }
             DirectiveSourceConfig::File { paths } => DirectiveSource::File { paths },
             DirectiveSourceConfig::System { name } => {
                 let registry = crate::get_directive_registry();
@@ -1051,20 +1072,8 @@ mod tests {
             .get_mut("main")
             .unwrap()
             .directive = vec![
-            DirectiveConfig {
-                condition: None,
-                source: DirectiveSourceConfig::Text {
-                    id: "One".into(),
-                    value: "first".into(),
-                },
-            },
-            DirectiveConfig {
-                condition: None,
-                source: DirectiveSourceConfig::Text {
-                    id: "Two".into(),
-                    value: "second".into(),
-                },
-            },
+            serde_json::from_str(r#"{"type":"text","id":"One","value":"first"}"#).unwrap(),
+            serde_json::from_str(r#"{"type":"text","id":"Two","value":"second"}"#).unwrap(),
             DirectiveConfig {
                 condition: None,
                 source: DirectiveSourceConfig::System {
@@ -1416,19 +1425,29 @@ mod tests {
 
     #[test]
     fn try_from_text_config_preserves_condition() {
-        let config = DirectiveConfig {
-            condition: Some("when coding".into()),
-            source: DirectiveSourceConfig::Text {
-                id: "Custom".into(),
-                value: "be careful".into(),
-            },
-        };
+        let config: DirectiveConfig = serde_json::from_str(
+            r#"{"type":"text","id":"Custom","value":"be careful","condition":"when coding"}"#,
+        )
+        .unwrap();
         let directive = Directive::try_from(config).unwrap();
         assert_eq!(directive.condition.as_deref(), Some("when coding"));
         assert!(matches!(
             &directive.source,
             DirectiveSource::Preset { id, content: PresetContent::Text(value) }
                 if id == "Custom" && value == "be careful"
+        ));
+    }
+
+    #[test]
+    fn try_from_text_config_with_path_uses_preset_file_content() {
+        let config: DirectiveConfig =
+            serde_json::from_str(r#"{"type":"text","id":"Custom","path":"./notes.md"}"#).unwrap();
+        let directive = Directive::try_from(config).unwrap();
+        assert!(directive.condition.is_none());
+        assert!(matches!(
+            &directive.source,
+            DirectiveSource::Preset { id, content: PresetContent::File(path) }
+                if id == "Custom" && path == Path::new("./notes.md")
         ));
     }
 
