@@ -38,7 +38,7 @@ Enforcement keywords use the form `::tenon-{keyword}::` (e.g. `::tenon-denied::`
 
 Keywords are allowed in prompts written for agents to follow, including general prompts, directives, and choreo instructions. Writing a keyword does not invoke it; executing the instruction does.
 
-Never include unquoted keywords in assistant chat. Quoted or code-formatted keywords are allowed only when discussing the keyword. When executing a chat-routing instruction, display its content without the keyword.
+Never include unquoted keywords in assistant chat. Quoted or code-formatted keywords are allowed only when discussing the keyword.
 
 ## Global Rules
 
@@ -60,7 +60,9 @@ The user refused the action. Stop pursuing the denied action through any means; 
 The denial comes from the user. If the user later allows the action, follow the user's final intention.
 
 ### `::tenon-chat::`
-When invoked, the keyword routes the following instruction to user-visible chat. If the keyword is followed by a quoted string, print the string's content verbatim; the quotes are delimiters, not output. Otherwise, produce the content described. Do not add quote marks around the output, and omit the keyword itself.
+The command that follows the keyword is instruction to be output to chat
+- If the command is a quoted string: print its content verbatim (without the quotes)
+- Otherwise: produce the content the command describes
 
 ### Prioritized Actions
 Whenever new information is discovered (user messages, tool results, e.g. pop_task returning task details), consider this section before any other action - no exception, unless the user explicitly instructs otherwise:
