@@ -347,6 +347,7 @@ impl ChatSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::engine::agentic::CONTINUE_MESSAGE;
     use crate::chat::history::{ChatHistory, load_history_entries};
     use crate::config::TenonConfig;
     use crate::hooks::{Hook, HookType};
@@ -1025,7 +1026,7 @@ mod tests {
                 write_review_skill("Review changes", "Updated instructions");
                 let (messages, prompt) =
                     futures::executor::block_on(session.engine.request_messages(String::new()));
-                assert_eq!(prompt, rig::message::Message::user("<context></context>"));
+                assert_eq!(prompt, rig::message::Message::user(CONTINUE_MESSAGE));
                 assert!(messages.iter().any(|message| matches!(
                 message, rig::message::Message::System { content }
                     if content.contains("Updated instructions") && !content.contains("First instructions")
@@ -1034,7 +1035,7 @@ mod tests {
                 std::fs::remove_dir_all(".agents/skills/review").unwrap();
                 let (messages, prompt) =
                     futures::executor::block_on(session.engine.request_messages(String::new()));
-                assert_eq!(prompt, rig::message::Message::user("<context></context>"));
+                assert_eq!(prompt, rig::message::Message::user(CONTINUE_MESSAGE));
                 assert!(session.engine.active_choreo.read().unwrap().is_none());
                 let window = session.engine.log_handler.log_window.read().unwrap();
                 let log = window.logs.last().unwrap().log.read().unwrap();

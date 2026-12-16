@@ -32,7 +32,7 @@ How it works:
     - Long-running instructions that risk sidetracking
 
 ### Work Queue (Tenon Concept)
-Deferred task storage. Side work discovered mid-task is queued instead of interrupting the current task.
+Deferred task storage. A task discovered mid-task that is not part of the current task is queued instead of interrupting the current task.
 
 How it works:
 - push_tasks to queue work: group (category), tasks list with id and details per task
@@ -40,13 +40,13 @@ How it works:
 - Queued tasks surface in the context tag while pending
 
 Use when:
-- Side work appears mid-task: queue it, continue the current task
+- A task that is not part of the current task appears mid-task: queue it, continue the current task
 - A batch of related work to process sequentially
 
 ## Techniques
 
 ### Injected Context
-Add information to `context` tag, injected with the system prompt or tool results. Gets the most attention; use for highest-priority information.
+Add information to a `context` tag, which Tenon injects into the chat as a system message. Gets the most attention; use for highest-priority information.
 
 ### Use Harness to Show/Hide Information
 Harness can show or hide information as needed.

@@ -20,7 +20,7 @@ pub async fn build_choreo_messages(
 
     if let Some(section) = queue_section {
         messages.push(Message::system(format!(
-            "<context type=\"work_queue\">\n{}\n</context>\n",
+            "<context type=\"work-queue\">\n{}\n</context>\n",
             section
         )));
     }
@@ -175,10 +175,14 @@ fn render_choreo_context(active: &ActiveChoreo, current_move: &Move, instruction
         memory_entries.join("\n")
     };
 
+    // The chat rule in step 1 ties the `::tenon-chat::` exception to an instruction that contains
+    // the keyword. An earlier wording listed the keyword alone as an exception to the chat ban,
+    // and agents replied with `::tenon-chat:: "text"`. The rule against writing the keyword in
+    // chat output is in the constitution, not here.
     format!(
         "<context type=\"choreo-state\">\n\
                     Currently in \"{}\" move of {} choreo.\n\
-                    1. Execute the \"Process\" section of the `instruction` tag. If its steps are numbered, run them in order, completing all within this turn unless the user explicitly asks to stop. Do not output anything to chat when choreo is active, with exception of `::tenon-chat::` enforcement keyword or replying directly to user's input.\n\
+                    1. Execute the \"Process\" section of the `instruction` tag. If its steps are numbered, run them in order, completing all within this turn unless the user explicitly asks to stop. Do not output anything to chat while the choreo is active, except in two cases: when replying directly to the user's input, and when an instruction contains `::tenon-chat::`, in which case output only the content that the keyword directs.\n\
                     2. Navigate only after all \"Process\" steps are done, unless the instruction explicitly says to navigate earlier. Reference and select from the `navigation` tag: call the tool whose condition matches; an `any` condition matches only when no other condition does.\
                     \n\n\
                     {}\
@@ -294,7 +298,7 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert_eq!(
             message_text(&messages[0]),
-            "<context type=\"work_queue\">\n- group: refactor\n    - fix X\n</context>\n"
+            "<context type=\"work-queue\">\n- group: refactor\n    - fix X\n</context>\n"
         );
         assert_user(&messages[1], "user input");
     }
@@ -323,7 +327,7 @@ mod tests {
 
         assert_eq!(messages.len(), 3);
         // Work queue context first, then choreo context, then the user message
-        assert_system(&messages[0], "<context type=\"work_queue\">");
+        assert_system(&messages[0], "<context type=\"work-queue\">");
         assert!(message_text(&messages[0]).contains("- group: refactor\n    - fix X\n"));
         assert_system(&messages[1], "<context type=\"choreo-state\">");
         assert_user(&messages[2], "user input");

@@ -3,7 +3,7 @@ Information-gathering only, no code implementation.
 1. Determine what user wants:
   - Make clever assumptions:
     - First round (no `goal` in choreo memory): what user specified before the choreo starts, only if development-goal related
-    - Returning round (`goal` in choreo memory, after implementation confirmed): ignore the previous cycle's `goal`. Gather candidates: side work queued during the previous cycle, plus unimplemented ideas from the conversation. If any, ::tenon-chat:: the candidates and ask: "What to implement next?"
+    - Returning round (`goal` in choreo memory, after implementation confirmed): ignore the previous cycle's `goal`. Gather candidates: tasks queued during the previous cycle because they were not part of the goal being worked on, plus unimplemented ideas from the conversation. If any, ::tenon-chat:: the candidates and ask: "What to implement next?"
   - No assumptions can be made (no goal-related request before choreo start, or nothing to suggest) → ask: "What to implement next?"
 2. Iterate until the goal is clear, following the "Good Goal" section
   a. Requirement clarity

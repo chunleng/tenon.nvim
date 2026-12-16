@@ -33,6 +33,9 @@ pub struct ContinueSignal(pub AtomicBool);
 /// Enforcement keyword that must never reach the user in assistant chat.
 const TENON_CHAT_KEYWORD: &str = "::tenon-chat::";
 
+/// User message sent when there is no user prompt, so the request still carries one.
+pub const CONTINUE_MESSAGE: &str = "Continue whatever you have been doing";
+
 /// Realtime filter that drops `::tenon-chat::` from streamed assistant text. Only line-start
 /// occurrences (message start or after a newline) are filtered; mid-line occurrences are legitimate
 /// content and pass through.
@@ -452,7 +455,7 @@ impl AgenticStreamEngine {
             }
         };
         let message = if prompt.is_empty() {
-            Message::user("<context></context>")
+            Message::user(CONTINUE_MESSAGE)
         } else {
             messages.pop().unwrap_or_else(|| Message::user(prompt))
         };
@@ -938,7 +941,7 @@ mod tests {
         assert!(history.iter().any(|message| matches!(
             message, Message::System { content } if content.contains("- group: review\n    - check_tests")
         )));
-        assert_eq!(prompt, Message::user("<context></context>"));
+        assert_eq!(prompt, Message::user(CONTINUE_MESSAGE));
 
         *engine.active_choreo.write().unwrap() = None;
         let (history, prompt) = engine.request_messages(String::new()).await;
@@ -948,7 +951,7 @@ mod tests {
             )),
             "work queue context must stay in system history even without an active choreo"
         );
-        assert_eq!(prompt, Message::user("<context></context>"));
+        assert_eq!(prompt, Message::user(CONTINUE_MESSAGE));
     }
 
     #[tokio::test]
