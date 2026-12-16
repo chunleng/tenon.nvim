@@ -30,18 +30,28 @@ impl WorkQueue {
         self.entries.is_empty()
     }
 
-    /// Renders queued task ids for context injection.
+    /// Renders queued task ids grouped by group for context injection.
     /// Returns `None` when the queue is empty (no section in the prompt).
     pub fn render_context(&self) -> Option<String> {
         if self.entries.is_empty() {
             return None;
         }
-        let lines: Vec<String> = self
-            .entries
+        let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+        for entry in &self.entries {
+            match groups.iter_mut().find(|(group, _)| *group == entry.group) {
+                Some((_, ids)) => ids.push(&entry.id),
+                None => groups.push((&entry.group, vec![&entry.id])),
+            }
+        }
+        let lines: Vec<String> = groups
             .iter()
-            .map(|e| format!("{}: {}", e.group, e.id))
+            .flat_map(|(group, ids)| {
+                let mut group_lines = vec![format!("- group: {group}")];
+                group_lines.extend(ids.iter().map(|id| format!("    - {id}")));
+                group_lines
+            })
             .collect();
-        Some(format!("<work_queue>\n{}\n</work_queue>", lines.join("\n")))
+        Some(lines.join("\n"))
     }
 }
 
@@ -84,11 +94,10 @@ mod tests {
         queue.push("refactor".into(), "fix Y".into(), "long Y".into());
 
         let rendered = queue.render_context().unwrap();
-        assert!(rendered.starts_with("<work_queue>"));
-        assert!(rendered.ends_with("</work_queue>"));
-        assert!(rendered.contains("refactor: fix X"));
-        assert!(rendered.contains("docs: write README"));
-        assert!(rendered.contains("refactor: fix Y"));
+        assert_eq!(
+            rendered,
+            "- group: refactor\n    - fix X\n    - fix Y\n- group: docs\n    - write README"
+        );
     }
 
     #[test]

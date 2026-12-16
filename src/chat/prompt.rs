@@ -292,11 +292,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(messages.len(), 2);
-        assert_system(&messages[0], "<context type=\"work_queue\">");
-        let queue_text = message_text(&messages[0]);
-        assert!(queue_text.contains("<work_queue>"));
-        assert!(queue_text.contains("refactor: fix X"));
-        assert!(queue_text.contains("</work_queue>"));
+        assert_eq!(
+            message_text(&messages[0]),
+            "<context type=\"work_queue\">\n- group: refactor\n    - fix X\n</context>\n"
+        );
         assert_user(&messages[1], "user input");
     }
 
@@ -325,7 +324,7 @@ mod tests {
         assert_eq!(messages.len(), 3);
         // Work queue context first, then choreo context, then the user message
         assert_system(&messages[0], "<context type=\"work_queue\">");
-        assert!(message_text(&messages[0]).contains("refactor: fix X"));
+        assert!(message_text(&messages[0]).contains("- group: refactor\n    - fix X\n"));
         assert_system(&messages[1], "<context type=\"choreo-state\">");
         assert_user(&messages[2], "user input");
     }

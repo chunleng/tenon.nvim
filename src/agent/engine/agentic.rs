@@ -936,7 +936,7 @@ mod tests {
             "choreo instructions must stay in system history on continuation"
         );
         assert!(history.iter().any(|message| matches!(
-            message, Message::System { content } if content.contains("review: check_tests")
+            message, Message::System { content } if content.contains("- group: review\n    - check_tests")
         )));
         assert_eq!(prompt, Message::user("<context></context>"));
 
@@ -944,7 +944,7 @@ mod tests {
         let (history, prompt) = engine.request_messages(String::new()).await;
         assert!(
             history.iter().any(|message| matches!(
-                message, Message::System { content } if content.contains("review: check_tests")
+                message, Message::System { content } if content.contains("- group: review\n    - check_tests")
             )),
             "work queue context must stay in system history even without an active choreo"
         );
