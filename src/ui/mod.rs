@@ -3,6 +3,8 @@ mod panels;
 pub mod picker;
 mod widget;
 
+pub use nvim_primitives::buffer::{NvimBuffer, NvimBufferOption};
+pub use widget::BasicWidget;
 pub use widget::select::SelectOption;
 
 use std::sync::{
@@ -22,9 +24,7 @@ use nvim_oxi::{
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::{
-    chat::chat_session_count,
-    get_application_config, get_chat_window,
-    ui::widget::{BasicWidget, Widget},
+    chat::chat_session_count, get_application_config, get_chat_window, ui::widget::Widget,
 };
 use crate::{
     chat::history::ChatHistory,
@@ -33,10 +33,8 @@ use crate::{
         CHAT_SESSIONS, ChatSession, PendingAction, get_or_create_chat_session, remove_chat_session,
     },
     ui::{
-        nvim_primitives::{
-            buffer::{NvimBuffer, NvimBufferOption, NvimKeymap},
-            window::{NvimSplitWindowType, NvimWindowType},
-        },
+        nvim_primitives::buffer::NvimKeymap,
+        nvim_primitives::window::{NvimSplitWindowType, NvimWindowType},
         panels::swappable::{SwappableBufferPanel, SwappablePanelOption},
         widget::chat_display::{ChatDisplay, ChatDisplayData},
         widget::select::approval::ApprovalWidget,
@@ -1155,15 +1153,16 @@ fn chat_window_loop(
                 };
 
                 let chat_window = get_chat_window();
-                if let Ok(win) = chat_window.lock()
-                    && let Ok(mut input_panel) = win.input_window.lock()
-                    && let Some(panel) = input_panel.as_mut()
-                {
-                    panel.push_widget(&chat_key_for_push, widget)?;
-                    // Hide line numbers and widen the sign column while the
-                    // question widget is on top.
-                    panel.window.set_line_numbers(false);
-                    panel.window.set_sign_column("yes:2");
+                if let Ok(win) = chat_window.lock() {
+                    win.push_input_widget(&chat_key_for_push, widget)?;
+                    if let Ok(mut input_panel) = win.input_window.lock()
+                        && let Some(panel) = input_panel.as_mut()
+                    {
+                        // Hide line numbers and widen the sign column while the
+                        // question widget is on top.
+                        panel.window.set_line_numbers(false);
+                        panel.window.set_sign_column("yes:2");
+                    }
                 }
                 Ok(())
             });

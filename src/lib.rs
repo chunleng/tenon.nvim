@@ -106,7 +106,10 @@ pub mod test_exports {
         }
     }
     pub mod chat {
-        pub use crate::chat::ChatSession;
+        pub use crate::chat::{ChatSession, PendingAction};
+        pub mod ask_question {
+            pub use crate::tools::ask_question::{Question, QuestionResult};
+        }
         pub mod history {
             pub use crate::chat::history::{
                 ChatHistory, SessionMetadata, load_history_entries, save_to_history,
@@ -121,6 +124,10 @@ pub mod test_exports {
         pub mod user {
             pub use crate::config::user::TenonUserConfig;
         }
+    }
+    pub mod ui {
+        pub use crate::get_chat_window;
+        pub use crate::ui::{BasicWidget, ChatWindow, NvimBuffer, NvimBufferOption};
     }
     pub mod tools {
         pub use crate::tools::TenonTool;

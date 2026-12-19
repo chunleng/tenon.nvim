@@ -4250,6 +4250,7 @@ dependencies = [
  "rig",
  "serde_json",
  "tenon-nvim",
+ "tokio",
  "uuid",
 ]
 

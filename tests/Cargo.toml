@@ -19,7 +19,9 @@ nvim-oxi = { git = "https://github.com/chunleng/nvim-oxi", package = "nvim-oxi",
     "libuv",
     "mlua",
     "test",
+    "test-terminator",
 ] }
+tokio = { version = "1", default-features = false, features = ["sync"] }
 rig = { git = "https://github.com/chunleng/rig", branch = "tenon-0.46.0", version = "0.46.0", default-features = false, features = [
     "agent",
     "reqwest",
