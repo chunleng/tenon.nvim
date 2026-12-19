@@ -81,7 +81,7 @@ impl Drop for NeovimTestSession {
 }
 
 pub fn configure_agents(agent: serde_json::Value) {
-    use crate::config::{TenonConfig, user::TenonUserConfig};
+    use tenon_nvim::test_exports::config::{TenonConfig, user::TenonUserConfig};
 
     let config: TenonUserConfig = serde_json::from_value(serde_json::json!({
         "connectors": {"local": {"type": "ollama"}},
@@ -92,7 +92,7 @@ pub fn configure_agents(agent: serde_json::Value) {
         "agent": agent
     }))
     .unwrap();
-    crate::CONFIG
+    tenon_nvim::CONFIG
         .set(TenonConfig::try_from(config).unwrap())
         .unwrap();
 }

@@ -96,9 +96,39 @@ mod tools;
 mod ui;
 mod utils;
 
-#[cfg(feature = "nvim-tests")]
-#[path = "../tests/nvim/mod.rs"]
-mod nvim_tests;
+/// Test-only surface for the `tests` cdylib crate. Reaching private internals
+/// from outside the lib would otherwise be impossible; keep this minimal.
+#[doc(hidden)]
+pub mod test_exports {
+    pub mod agent {
+        pub mod engine {
+            pub use crate::agent::engine::AgenticStreamEngine;
+        }
+    }
+    pub mod chat {
+        pub use crate::chat::ChatSession;
+        pub mod history {
+            pub use crate::chat::history::{
+                ChatHistory, SessionMetadata, load_history_entries, save_to_history,
+            };
+        }
+        pub mod project_skills {
+            pub use crate::chat::project_skills::discover;
+        }
+    }
+    pub mod config {
+        pub use crate::config::TenonConfig;
+        pub mod user {
+            pub use crate::config::user::TenonUserConfig;
+        }
+    }
+    pub mod tools {
+        pub use crate::tools::TenonTool;
+        pub mod use_choreo {
+            pub use crate::tools::use_choreo::UseChoreo;
+        }
+    }
+}
 
 #[nvim_oxi::plugin]
 fn tenon_core() -> OxiResult<Dictionary> {

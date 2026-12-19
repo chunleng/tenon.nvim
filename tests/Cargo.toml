@@ -1,0 +1,29 @@
+[package]
+name = "tenon-nvim-tests"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+nvim-oxi = { git = "https://github.com/chunleng/nvim-oxi", package = "nvim-oxi", features = [
+    "neovim-0-12",
+    "test",
+] }
+
+[dependencies]
+futures = "0.3.32"
+nvim-oxi = { git = "https://github.com/chunleng/nvim-oxi", package = "nvim-oxi", features = [
+    "neovim-0-12",
+    "libuv",
+    "mlua",
+    "test",
+] }
+rig = { git = "https://github.com/chunleng/rig", branch = "tenon-0.46.0", version = "0.46.0", default-features = false, features = [
+    "agent",
+    "reqwest",
+] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+uuid = { version = "1", features = ["v4"] }
+tenon-nvim = { path = ".." }

@@ -1,18 +1,13 @@
+[workspace]
+members = ["tests"]
+
 [package]
 name = "tenon-nvim"
 version = "0.1.0"
 edition = "2024"
 
 [lib]
-crate-type = ["cdylib"]
-
-[features]
-nvim-tests = ["nvim-oxi/test"]
-
-[[test]]
-name = "nvim"
-path = "tests/nvim/mod.rs"
-required-features = ["nvim-tests"]
+crate-type = ["cdylib", "rlib"]
 
 [build-dependencies]
 nvim-oxi = { git = "https://github.com/chunleng/nvim-oxi", package = "nvim-oxi", features = [

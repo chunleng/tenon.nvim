@@ -4242,6 +4242,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tenon-nvim-tests"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "nvim-oxi",
+ "rig",
+ "serde_json",
+ "tenon-nvim",
+ "uuid",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"

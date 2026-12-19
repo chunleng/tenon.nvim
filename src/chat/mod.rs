@@ -151,7 +151,7 @@ impl ChatSession {
             .expect("the program failed to enforce default_agent validation")
     }
 
-    pub(crate) fn switch_agent(&mut self, name: String, agent: &TenonAgent) {
+    pub fn switch_agent(&mut self, name: String, agent: &TenonAgent) {
         self.active_agent_name = name;
         self.engine.switch_agent(agent);
     }
@@ -341,6 +341,12 @@ impl ChatSession {
     pub fn send_message(&mut self, message: String) {
         self.engine.log_handler.add_user_message(message.clone());
         self.send_chat_request(message);
+    }
+}
+
+impl Default for ChatSession {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
