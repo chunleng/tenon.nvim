@@ -57,6 +57,12 @@ pub struct ChatWindow {
     sync_tx: mpsc::UnboundedSender<()>,
 }
 
+impl Default for ChatWindow {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ChatWindow {
     pub fn new() -> Self {
         let loaded_chat_index = 0;
