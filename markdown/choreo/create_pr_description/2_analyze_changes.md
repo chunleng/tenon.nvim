@@ -1,6 +1,3 @@
-## Purpose
-Build structured understanding of the changes from the diff
-
 ## Process
 1. Identify what changed: files, functions, modules, or features affected
 2. Group related changes into logical units
@@ -9,7 +6,10 @@ Build structured understanding of the changes from the diff
 5. If diff is insufficient to understand intent, ask the user for context
 
 ## Artifact
-Structured change analysis covering:
-- **What changed**: Logical units of change
-- **Why**: Intent or purpose of each change
-- **Impact**: Scope and affected areas
+```yaml
+analysis:
+  what_changed:
+    - unit: <logical unit of change>
+      why: <intent or purpose of this unit>
+  impact: <scope and affected areas>
+```

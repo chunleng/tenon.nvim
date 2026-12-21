@@ -1,4 +1,4 @@
-use super::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
+use super::{Choreo, Instruction, Move};
 
 pub fn choreo() -> Choreo {
     Choreo {
@@ -11,11 +11,7 @@ pub fn choreo() -> Choreo {
                     include_str!("../../../markdown/choreo/create_pr_description/1_gather_diff.md")
                         .into(),
                 ),
-                goto_instructions: vec![MoveGotoInstruction {
-                    to: GotoMove::Next,
-                    condition: None,
-                    output_to_choreo_memory: Some("diff".to_string()),
-                }],
+                goto_instructions: vec![],
             },
             Move {
                 title: "Analyze Changes".to_string(),
@@ -25,11 +21,7 @@ pub fn choreo() -> Choreo {
                     )
                     .into(),
                 ),
-                goto_instructions: vec![MoveGotoInstruction {
-                    to: GotoMove::Next,
-                    condition: None,
-                    output_to_choreo_memory: Some("analysis".to_string()),
-                }],
+                goto_instructions: vec![],
             },
             Move {
                 title: "Generate Title & Description".to_string(),
