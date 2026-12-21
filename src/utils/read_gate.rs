@@ -13,8 +13,8 @@ pub enum ReadGate {
 
 /// Decides the approval/redaction gate for a file.
 ///
-/// Inside a git working tree, gitignore visibility decides: a file the repo
-/// does not ignore is `Free` (hidden or not), an ignored file is `Gitignored`.
+/// Inside a git working tree, gitignore visibility decides: a path the repo
+/// does not ignore is `Free` (hidden or not), an ignored one is `Gitignored`.
 /// `.git` internals and the `.git` marker itself are always `Hidden`. Outside
 /// a working tree, or when repo/ignore status is indeterminate, the decision
 /// falls back to today's hidden-component gate on `hidden_basis` (`Hidden`
@@ -90,8 +90,10 @@ fn visibility(repo_root: &Path, target: &Path) -> Visibility {
         .require_git(true);
     walker.filter_entry(move |entry| chain.contains(entry.path()));
 
+    // Any yielded entry counts, directories included: an ignored directory is
+    // pruned by the walk and a visible one is yielded like a file.
     for entry in walker.build().flatten() {
-        if entry.file_type().is_some_and(|ft| ft.is_file()) && entry.path() == target {
+        if entry.path() == target {
             return Visibility::Visible;
         }
     }
@@ -200,6 +202,19 @@ mod tests {
         assert_eq!(fixture.gate("excluded.txt"), ReadGate::Gitignored);
         assert_eq!(fixture.gate("ignored.txt"), ReadGate::Gitignored);
         assert_eq!(fixture.gate("ok.txt"), ReadGate::Free);
+    }
+
+    #[test]
+    fn directories_classified_by_ignore_too() {
+        let fixture = Fixture::repo("dirs");
+        fixture.write(".gitignore", "build/\n");
+        std::fs::create_dir_all(fixture.0.join("build")).unwrap();
+        std::fs::create_dir_all(fixture.0.join("src")).unwrap();
+
+        // An ignored directory is pruned by the walk; a visible one is
+        // yielded like a file.
+        assert_eq!(fixture.gate("build"), ReadGate::Gitignored);
+        assert_eq!(fixture.gate("src"), ReadGate::Free);
     }
 
     #[cfg(unix)]

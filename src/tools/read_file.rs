@@ -816,6 +816,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_directory_read_is_not_gitignored() {
+        let repo = Repo::new("directory");
+        repo.write(".gitignore", "build/\n");
+        std::fs::create_dir_all(repo.0.join("build")).unwrap();
+        std::fs::write(repo.0.join("build/out.txt"), "ignored dir content").unwrap();
+        std::fs::create_dir_all(repo.0.join("src")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("src", repo.0.join("src_alias")).unwrap();
+
+        let channel = Arc::new(EventChannel::new());
+        let weak = Arc::downgrade(&channel);
+
+        // A visible directory (and a symlink to one) passes the gate without
+        // an approval and fails from the read itself.
+        for dir_rel in [
+            "src",
+            #[cfg(unix)]
+            "src_alias",
+        ] {
+            let task = spawn_read(
+                Some(weak.clone()),
+                None,
+                repo.0.join(dir_rel).to_string_lossy().to_string(),
+            );
+            let err = task
+                .await
+                .expect("task should not panic")
+                .expect_err("reading a directory should fail");
+            assert!(
+                err.to_string().contains("directory"),
+                "directory read should fail with the read error, got: {err}"
+            );
+            assert!(
+                channel.peek().is_none(),
+                "directory read must not push an approval"
+            );
+        }
+
+        // An ignored directory is genuinely gitignored: gated like any
+        // gitignored path.
+        let task = spawn_read(
+            Some(weak),
+            None,
+            repo.0.join("build").to_string_lossy().to_string(),
+        );
+        let PendingAction::Approval(approval) = wait_for_approval(&channel).await else {
+            panic!("gitignored directory should push an approval");
+        };
+        assert!(
+            approval.reject_message.contains("gitignored"),
+            "gitignored directory should be gated as gitignored, got: {}",
+            approval.reject_message
+        );
+        respond(approval, false);
+        let _ = task.await.expect("task should not panic");
+        channel.mark_done();
+    }
+
+    #[tokio::test]
     async fn test_git_internals_in_repo_use_hidden_path_approval() {
         let repo = Repo::new("git_internals");
         let config = repo.write(".git/config", "[core]\n");
