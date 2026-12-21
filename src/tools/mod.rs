@@ -15,6 +15,7 @@ pub mod run_command;
 pub mod search_dependency_code;
 pub mod search_text;
 pub mod use_choreo;
+pub mod view_agent;
 pub mod web_search;
 
 use crate::constants::special_chars::LINE_BREAK;
@@ -43,6 +44,7 @@ use crate::chat::{
 pub use run_command::RunCommand;
 pub use search_dependency_code::SearchDependencyCode;
 pub use search_text::SearchText;
+pub use view_agent::ViewAgent;
 pub use web_search::WebSearch;
 
 use serde_json::Value;
@@ -319,6 +321,7 @@ pub fn tool_display_summary(
         "fetch_webpage" => "url",
         "ask_question" => "question",
         "navigate_choreo" => "move",
+        "view_agent" => "agent_name",
         _ => return None,
     };
     args.get(core_arg).and_then(|v| v.as_str()).map(|value| {
@@ -343,6 +346,7 @@ pub fn all_tool_names() -> Vec<String> {
         "run_command".into(),
         "search_dependency_code".into(),
         "search_text".into(),
+        "view_agent".into(),
     ];
 
     if crate::get_application_config().tools.web_search.is_some() {
@@ -396,13 +400,31 @@ pub fn resolve_tool_names(names: &[impl AsRef<str>]) -> Vec<String> {
     names.iter().map(|x| x.as_ref().to_string()).collect()
 }
 
-/// Select tools matching `selectors`, returned in selector order.
+/// Select tools matching `selectors`, returned in selector order together
+/// with the selectors that match no tool.
 ///
 /// Each selector contributes its matches consecutively, at the selector's
-/// position. A tool is taken at most once (first matching selector wins).
-fn select_in_order<T>(mut tools: Vec<Option<(String, T)>>, selectors: &[&str]) -> Vec<T> {
+/// position. A tool is taken at most once (first matching selector wins); a
+/// selector whose matches were all taken by an earlier selector is still
+/// matched.
+fn select_in_order<'a, T>(
+    mut tools: Vec<Option<(String, T)>>,
+    selectors: &[&'a str],
+) -> (Vec<T>, Vec<&'a str>) {
+    let names: Vec<String> = tools
+        .iter()
+        .filter_map(|entry| entry.as_ref())
+        .map(|(name, _)| name.clone())
+        .collect();
     let mut result = Vec::new();
+    let mut unmatched = Vec::new();
     for selector in selectors {
+        if !names
+            .iter()
+            .any(|name| tool_matches_selectors(name, std::slice::from_ref(selector)))
+        {
+            unmatched.push(*selector);
+        }
         for entry in tools.iter_mut() {
             if entry.is_none() {
                 continue;
@@ -412,7 +434,66 @@ fn select_in_order<T>(mut tools: Vec<Option<(String, T)>>, selectors: &[&str]) -
             }
         }
     }
-    result
+    (result, unmatched)
+}
+
+/// The tools a list of selectors resolves to, and the selectors that match
+/// no tool.
+pub(crate) struct ToolSelection {
+    pub tools: Vec<DynamicTool>,
+    pub unmatched: Vec<UnmatchedSelector>,
+}
+
+/// A selector that matched no tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UnmatchedSelector {
+    /// The selector as configured.
+    pub selector: String,
+    pub reason: UnmatchedReason,
+}
+
+/// Why a selector matched no tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum UnmatchedReason {
+    /// No built-in or MCP tool matches it.
+    NoMatch,
+    /// No built-in tool matches it, and the MCP lookup failed with this
+    /// message, so MCP tools could not be checked.
+    McpLookupFailed(String),
+}
+
+/// Resolve tool selectors against the built-in tools and the given MCP tool
+/// lookup, in the order and with the deduplication of [`select_in_order`].
+pub(crate) fn select_tools(
+    names: &[impl AsRef<str>],
+    mcp_tools: Result<Vec<McpClient>, String>,
+    log_window: Arc<RwLock<LogWindow>>,
+) -> ToolSelection {
+    let mut all_tools = builtin_tools(log_window.clone());
+    let lookup_error = mcp_tools.as_ref().err().cloned();
+    if let Ok(mcp_tools) = mcp_tools {
+        for tool in mcp_tools {
+            all_tools.push(Some((
+                tool.name(),
+                TenonTool::new(tool, log_window.clone()).into(),
+            )));
+        }
+    }
+    let selectors: Vec<&str> = names.iter().map(|n| n.as_ref()).collect();
+    let (tools, unmatched) = select_in_order(all_tools, &selectors);
+    ToolSelection {
+        tools,
+        unmatched: unmatched
+            .into_iter()
+            .map(|selector| UnmatchedSelector {
+                selector: selector.to_string(),
+                reason: match &lookup_error {
+                    Some(error) => UnmatchedReason::McpLookupFailed(error.clone()),
+                    None => UnmatchedReason::NoMatch,
+                },
+            })
+            .collect(),
+    }
 }
 
 /// Build the list of built-in tools (excluding MCP tools).
@@ -454,6 +535,10 @@ fn builtin_tools(log_window: Arc<RwLock<LogWindow>>) -> Vec<Option<(String, Dyna
             "search_text".to_string(),
             TenonTool::new(SearchText::default(), log_window.clone()).into(),
         )),
+        Some((
+            "view_agent".to_string(),
+            TenonTool::new(ViewAgent, log_window.clone()).into(),
+        )),
     ];
 
     if let Some(web_search_config) = &crate::get_application_config().tools.web_search {
@@ -477,43 +562,32 @@ fn builtin_tools(log_window: Arc<RwLock<LogWindow>>) -> Vec<Option<(String, Dyna
     all_tools
 }
 
+/// Looks the MCP tools up. A failure is returned as its message, so callers
+/// that report the lookup can tell it from an empty tool list.
+#[cfg(not(test))]
+pub(crate) fn lookup_mcp_tools() -> Result<Vec<McpClient>, String> {
+    McpHubCaller::from_mcp_tools().map_err(|error| error.to_string())
+}
+
+// Test mock: no MCP tools. The real implementation calls
+// McpHubCaller::from_mcp_tools() which requires a Neovim context
+// (GLOBAL_EXECUTION_HANDLER), causing panics in unit tests.
+#[cfg(test)]
+pub(crate) fn lookup_mcp_tools() -> Result<Vec<McpClient>, String> {
+    Ok(Vec::new())
+}
+
 /// Resolve a list of tool name strings into concrete `DynamicTool` instances.
 ///
 /// Built-in names: "edit_file", "fetch_webpage",
 /// "list_files", "move_path", "read_file", "remove_path", "run_command", "search_text", "web_search".
 /// MCP tool names: "server_name.tool_name" for a specific tool,
 /// or "server_name" to include all tools from that server.
-#[cfg(not(test))]
 pub fn resolve_tools(
     names: &[impl AsRef<str>],
     log_window: Arc<RwLock<LogWindow>>,
 ) -> Vec<DynamicTool> {
-    let name_refs: Vec<&str> = names.iter().map(|n| n.as_ref()).collect();
-
-    let mut all_tools = builtin_tools(log_window.clone());
-
-    if let Ok(mcp_tools) = McpHubCaller::from_mcp_tools() {
-        for tool in mcp_tools {
-            all_tools.push(Some((
-                tool.name(),
-                TenonTool::new(tool, log_window.clone()).into(),
-            )));
-        }
-    }
-
-    select_in_order(all_tools, &name_refs)
-}
-
-// Test mock: resolves built-in tools only, skipping MCP tools.
-// The real implementation calls McpHubCaller::from_mcp_tools() which requires
-// a Neovim context (GLOBAL_EXECUTION_HANDLER), causing panics in unit tests.
-#[cfg(test)]
-pub fn resolve_tools(
-    names: &[impl AsRef<str>],
-    log_window: Arc<RwLock<LogWindow>>,
-) -> Vec<DynamicTool> {
-    let name_refs: Vec<&str> = names.iter().map(|n| n.as_ref()).collect();
-    select_in_order(builtin_tools(log_window), &name_refs)
+    select_tools(names, lookup_mcp_tools(), log_window).tools
 }
 
 #[cfg(test)]
@@ -529,8 +603,9 @@ mod tests {
             Some(("c".to_string(), 3)),
         ];
         let selectors = ["c", "a", "b"];
-        let result: Vec<i32> = select_in_order(tools, &selectors);
+        let (result, unmatched): (Vec<i32>, Vec<&str>) = select_in_order(tools, &selectors);
         assert_eq!(result, vec![3, 1, 2]);
+        assert!(unmatched.is_empty());
     }
 
     #[test]
@@ -541,8 +616,84 @@ mod tests {
             Some(("other".to_string(), 3)),
         ];
         let selectors = ["srv", "other"];
-        let result: Vec<i32> = select_in_order(tools, &selectors);
+        let (result, unmatched): (Vec<i32>, Vec<&str>) = select_in_order(tools, &selectors);
         assert_eq!(result, vec![1, 2, 3]);
+        assert!(unmatched.is_empty());
+    }
+
+    #[test]
+    fn select_in_order_reports_only_selectors_matching_no_tool() {
+        let tools = vec![
+            Some(("srv____tool1".to_string(), 1)),
+            Some(("other".to_string(), 2)),
+        ];
+        let selectors = ["srv", "missing", "srv____tool1", "other____tool1"];
+        let (result, unmatched): (Vec<i32>, Vec<&str>) = select_in_order(tools, &selectors);
+        assert_eq!(result, vec![1]);
+        assert_eq!(unmatched, vec!["missing", "other____tool1"]);
+    }
+
+    fn test_log_window() -> Arc<RwLock<LogWindow>> {
+        Arc::new(RwLock::new(LogWindow { logs: vec![] }))
+    }
+
+    #[test]
+    fn select_tools_reports_selectors_that_match_no_tool() {
+        let _config = crate::ConfigOverride::set(crate::config::TenonConfig::default());
+        let schema = serde_json::json!({"type": "object"});
+        let selection = select_tools(
+            &["weather____alerts", "weather", "read_file", "nope"],
+            Ok(vec![
+                McpClient::new("weather", "forecast", "Forecast", schema.clone()),
+                McpClient::new("weather", "alerts", "Alerts", schema),
+            ]),
+            test_log_window(),
+        );
+        let names: Vec<String> = selection
+            .tools
+            .iter()
+            .map(|tool| tool.name().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["weather____alerts", "weather____forecast", "read_file"]
+        );
+        assert_eq!(
+            selection.unmatched,
+            vec![UnmatchedSelector {
+                selector: "nope".into(),
+                reason: UnmatchedReason::NoMatch,
+            }]
+        );
+    }
+
+    #[test]
+    fn select_tools_carries_a_failed_mcp_lookup_into_the_unmatched_selectors() {
+        let _config = crate::ConfigOverride::set(crate::config::TenonConfig::default());
+        let selection = select_tools(
+            &["read_file", "weather", "nope"],
+            Err("hub offline".into()),
+            test_log_window(),
+        );
+        let names: Vec<String> = selection
+            .tools
+            .iter()
+            .map(|tool| tool.name().to_string())
+            .collect();
+        assert_eq!(names, vec!["read_file"]);
+        assert_eq!(
+            selection.unmatched,
+            vec![
+                UnmatchedSelector {
+                    selector: "weather".into(),
+                    reason: UnmatchedReason::McpLookupFailed("hub offline".into()),
+                },
+                UnmatchedSelector {
+                    selector: "nope".into(),
+                    reason: UnmatchedReason::McpLookupFailed("hub offline".into()),
+                },
+            ]
+        );
     }
 
     #[test]

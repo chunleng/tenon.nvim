@@ -29,86 +29,114 @@ pub enum PresetContent {
     File(PathBuf),
 }
 
+/// One piece of content a source resolves to: the preset, or one configured file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectiveEntry {
+    /// The preset id, or the file path as configured.
+    pub id: String,
+    pub body: DirectiveBody,
+}
+
+/// The content of a resolved entry. The prompt builder applies only `Content`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DirectiveBody {
+    /// The Markdown body with frontmatter and HTML comments stripped.
+    Content(String),
+    /// The configured file does not exist.
+    Missing,
+    /// The content is empty once frontmatter and HTML comments are stripped.
+    Empty,
+}
+
 impl DirectiveSource {
-    /// Resolve the source into its final XML string format.
+    /// Resolve the source into one entry per piece of content it configures:
+    /// a single preset entry, or one entry per configured file.
     ///
     /// Every source is parsed as Markdown through `TenonMarkdown`, stripping
-    /// YAML frontmatter and HTML comments; only the parsed body is injected
-    /// as tag content. Parse failures return errors carrying the file path
-    /// and YAML cause.
-    ///
-    /// - `File` emits one `<directive file="...">` tag per file, skipping
-    ///   missing files and bodies that strip to empty.
-    /// - `Preset` emits a single `<directive preset="...">` tag; inline text
-    ///   that strips to an empty body emits no tag, and a preset file that
-    ///   is missing, empty, or strips to an empty body returns an error.
-    ///
-    /// The condition, when present, is emitted as an attribute on every
-    /// produced tag.
-    pub fn resolve(&self, condition: Option<&str>) -> Result<String> {
-        let cond_attr = condition
-            .map(|c| format!(r#" condition="{}""#, c))
-            .unwrap_or_default();
+    /// YAML frontmatter and HTML comments. A preset file that is missing or
+    /// empty returns an error, as does a file that cannot be read or parsed;
+    /// these errors carry the file path and YAML cause.
+    pub fn resolve_entries(&self) -> Result<Vec<DirectiveEntry>> {
         match self {
-            DirectiveSource::File { paths } => {
-                let mut tags = Vec::new();
-                for path in paths {
-                    if let Some(body) = parse_file_body(path)? {
-                        tags.push(format!(
-                            "<directive{} file=\"{}\">{}</directive>",
-                            cond_attr,
-                            path.display(),
-                            body
-                        ));
-                    }
-                }
-                Ok(tags.join("\n"))
-            }
+            DirectiveSource::File { paths } => paths
+                .iter()
+                .map(|path| {
+                    Ok(DirectiveEntry {
+                        id: path.display().to_string(),
+                        body: parse_file_body(path)?,
+                    })
+                })
+                .collect(),
             DirectiveSource::Preset { id, content } => {
                 let body = match content {
                     PresetContent::Text(value) => {
-                        let body = TenonMarkdown::parse(value)?.body;
-                        if body.trim().is_empty() {
-                            return Ok(String::new());
-                        }
-                        body
+                        content_or_empty(TenonMarkdown::parse(value)?.body)
                     }
-                    PresetContent::File(path) => {
-                        let Some(body) = parse_file_body(path)? else {
+                    PresetContent::File(path) => match parse_file_body(path)? {
+                        DirectiveBody::Content(body) => DirectiveBody::Content(body),
+                        _ => {
                             return Err(anyhow!(
                                 "Preset file not found or empty: {}",
                                 path.display()
                             ));
-                        };
-                        body
-                    }
+                        }
+                    },
                 };
-                Ok(format!(
-                    "<directive{} preset=\"{}\">{}</directive>",
-                    cond_attr, id, body
-                ))
+                Ok(vec![DirectiveEntry {
+                    id: id.clone(),
+                    body,
+                }])
             }
         }
+    }
+
+    /// Resolve the source into its final XML string format.
+    ///
+    /// Emits one `<directive file="...">` tag per file entry and a single
+    /// `<directive preset="...">` tag per preset, each carrying the parsed
+    /// body. Entries without content emit no tag. The condition, when present,
+    /// is emitted as an attribute on every produced tag.
+    pub fn resolve(&self, condition: Option<&str>) -> Result<String> {
+        let cond_attr = condition
+            .map(|c| format!(r#" condition="{}""#, c))
+            .unwrap_or_default();
+        let attribute = match self {
+            DirectiveSource::File { .. } => "file",
+            DirectiveSource::Preset { .. } => "preset",
+        };
+        let tags = self
+            .resolve_entries()?
+            .into_iter()
+            .filter_map(|DirectiveEntry { id, body }| match body {
+                DirectiveBody::Content(body) => Some(format!(
+                    "<directive{cond_attr} {attribute}=\"{id}\">{body}</directive>"
+                )),
+                DirectiveBody::Missing | DirectiveBody::Empty => None,
+            })
+            .collect::<Vec<_>>();
+        Ok(tags.join("\n"))
     }
 }
 
 /// Parses a Markdown file through `TenonMarkdown`, resolving relative paths
-/// against the current working directory. Returns `None` when the file is
-/// missing or its body is empty after frontmatter and comment stripping.
-fn parse_file_body(path: &Path) -> Result<Option<String>> {
+/// against the current working directory.
+fn parse_file_body(path: &Path) -> Result<DirectiveBody> {
     let resolved = if path.is_absolute() {
         path.to_path_buf()
     } else {
         std::env::current_dir()?.join(path)
     };
     if !resolved.exists() {
-        return Ok(None);
+        return Ok(DirectiveBody::Missing);
     }
-    let document = TenonMarkdown::parse_file(&resolved)?;
-    if document.body.trim().is_empty() {
-        Ok(None)
+    Ok(content_or_empty(TenonMarkdown::parse_file(&resolved)?.body))
+}
+
+fn content_or_empty(body: String) -> DirectiveBody {
+    if body.trim().is_empty() {
+        DirectiveBody::Empty
     } else {
-        Ok(Some(document.body))
+        DirectiveBody::Content(body)
     }
 }
 
@@ -292,6 +320,48 @@ mod tests {
                 "<directive file=\"{}\">content</directive>",
                 existing.display()
             )
+        );
+    }
+
+    #[test]
+    fn resolve_entries_reports_content_missing_and_empty_per_configured_file() {
+        let existing = write_temp_file(
+            "entries_existing",
+            "---\ntitle: Internal\n---\ncontent <!-- hidden -->tail\n",
+        );
+        let empty = write_temp_file("entries_empty", "<!-- only a comment -->\n");
+        let missing = std::env::temp_dir().join("tenon_directive_entries_missing_nonexistent");
+        let source = DirectiveSource::File {
+            paths: vec![missing.clone(), empty.clone(), existing.clone()],
+        };
+        assert_eq!(
+            source.resolve_entries().unwrap(),
+            vec![
+                DirectiveEntry {
+                    id: missing.display().to_string(),
+                    body: DirectiveBody::Missing,
+                },
+                DirectiveEntry {
+                    id: empty.display().to_string(),
+                    body: DirectiveBody::Empty,
+                },
+                DirectiveEntry {
+                    id: existing.display().to_string(),
+                    body: DirectiveBody::Content("content tail\n".into()),
+                },
+            ]
+        );
+
+        let source = DirectiveSource::Preset {
+            id: "Custom".into(),
+            content: PresetContent::Text("<!-- only a comment -->\n".into()),
+        };
+        assert_eq!(
+            source.resolve_entries().unwrap(),
+            vec![DirectiveEntry {
+                id: "Custom".into(),
+                body: DirectiveBody::Empty,
+            }]
         );
     }
 
