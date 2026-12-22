@@ -39,7 +39,7 @@ impl ToolCore for ViewAgent {
          project-skills flag, every directive configured for it with its condition and \
          full content, every choreo configured for it with each move's instruction and \
          goto rules, and every tool its tool selectors resolve to with its description \
-         and parameter schema. Read-only."
+         and parameter schema."
             .to_string()
     }
 
@@ -49,7 +49,7 @@ impl ToolCore for ViewAgent {
             "properties": {
                 "agent_name": {
                     "type": "string",
-                    "description": "Name of the agent to view, as defined in `agent.definitions` or the built-in `associate`"
+                    "description": "Name of the agent to view"
                 }
             },
             "required": ["agent_name"]
