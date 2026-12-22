@@ -68,8 +68,8 @@ unicode-width = "0.2"
 toml = "0.9"
 
 [profile.release]
-# lto = "thin"
-# codegen-units = 1
+lto = "thin"
+codegen-units = 1
 # below: quick overwrite for testing
 # opt-level = 0
 # debug = true
