@@ -52,7 +52,9 @@ pub fn choreo() -> Choreo {
                     MoveGotoInstruction {
                         to: GotoMove::EndChoreo,
                         condition: Some(
-                            "All blockers have been resolved or dropped with no code changes".to_string(),
+                            "Filtering leaves no blockers to report, or all reported blockers \
+                             have been resolved or dropped with no code changes"
+                                .to_string(),
                         ),
                         output_to_choreo_memory: None,
                     },

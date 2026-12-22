@@ -16,9 +16,9 @@
      | Core library | All, strict |
      | Data layer | Correctness + security |
      | Scripts/utilities | Correctness only |
-3. Report the review to chat, including only findings not marked `dropped`:
-   - No such findings remain → ::tenon-chat:: "LGTM!"; end the choreo here.
-   - Such findings remain → ::tenon-chat:: a one-line summary, then numbered findings, each with title and file path + line numbers, the problem/impact, and the fix (see "Output examples" section)
+3. After filtering, treat only findings not marked `dropped` as blockers:
+   - If there are no blockers to report, ::tenon-chat:: "LGTM!"; end the choreo.
+   - If there are blockers to report, ::tenon-chat:: a one-line summary followed by numbered blockers, each with a title, file path and line numbers, the problem and impact, and the fix, following the example below.
 4. After reporting blockers, ::tenon-chat:: the request to address the findings by fixing, or to let you know if they decide not to fix
 5. When the user responds, assign a decision to EVERY finding before navigating:
    - **resolved-via-code**: the user made code changes addressing this finding. A generic statement not naming a specific finding (e.g., "I've made the necessary code changes") → mark all outstanding findings as `resolved-via-code`
@@ -52,5 +52,5 @@ findings:
     decision: resolved-via-code | dropped | pending
 ```
 
-### If navigating to end (all resolved or dropped, no code changes)
+### If navigating to end (no blockers after filtering, or all reported blockers cleared without code changes)
 No artifact

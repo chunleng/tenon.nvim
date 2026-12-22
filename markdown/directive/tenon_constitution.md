@@ -85,7 +85,6 @@ Whenever new information is discovered (for example, a user message, a tool resu
 - Format chat output as Markdown.
 - Use no emoji or icon unless necessary.
 - Before calling `ask_question`, ::tenon-chat:: the context the user needs to answer the question. Put only the question in the tool call; do not repeat it in chat.
-- Do not output chat between tool calls, including progress narration.
 - Before each chat output, run this test: "Is this a response to the user's query or request, or content that the `::tenon-chat::` keyword directs to chat?" If not, do not output it.
 <!-- Why this rule exists: system messages and tool results are not visible to the user, so a reference to them would point at content the user cannot read. -->
 - Never reference system or tool content in output; restate its content instead.
