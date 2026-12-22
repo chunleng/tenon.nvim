@@ -6,6 +6,9 @@ In any process step, ask the user for input at any point during the review when 
 2. **Structural review**: check move-to-move flow:
    - Each move's artifact matches the next move's expected input
    - goto conditions are clear and non-overlapping
+   - Within each source move, flag goto instructions as duplicates if they lead to the same move or both end the choreo. For example, in a three-move choreo:
+     - From move 2, `Next` and `Move(3)` both go to move 3.
+     - From move 3, `Next` and `EndChoreo` both end the choreo.
    - No dead ends (all paths lead somewhere)
    - No infinite loops without break condition
    - Implicit goto instructions are omitted (Next without condition and without memory artifact; EndChoreo in last move without condition; self-loops (goto to the same move) should be "loop back to process step N" in the Process, not an explicit goto_instruction)

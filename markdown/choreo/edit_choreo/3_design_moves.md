@@ -10,6 +10,11 @@ This move only deals with move design: the move sequence, each move's artifact, 
 6. Define the move sequence, each move's artifact, and goto_instructions
 7. Write the choreo definition to `{config_path}/{choreo_id}.rs`:
    - `id`, `title`, `description`, `moves` (with `title`, instruction file path using `{storage_path}/{N}_{move_name}.md` pattern where N is the move number, e.g. `1_`, `2_`, `3_`), `goto_instructions`
+   - Use at most one `MoveGotoInstruction` per resolved destination in each source move. From move `n`, `Next` and `Move(n + 1)` resolve to the same destination. On the last move, `Next` and `EndChoreo` both end the choreo.
+   - When merging routes to the same destination:
+     - Join alternative conditions with `OR`. When one route is a catch-all, keep the catch-all instead.
+     - Preserve the stored artifact and its choreo-memory key. When preserving the artifact requires changes to move instructions, describe those changes in the affected `navigate_artifact` entries for Draft.
+       <!-- navigate_choreo takes the memory key from the first instruction matching the destination, regardless of condition. -->
    - Order goto conditions before catch-all (null condition); null always matches, blocking later conditions
    - Omit implicit goto instructions: Next without condition and without memory artifact is implicit. EndChoreo in the last move without condition is also implicit. Self-loops (goto to the same move, e.g. `GotoMove::Move(3)` from move 3) are also implicit; express re-iteration in the move's Process as "loop back to process step N" instead
 8. If all moves are unchanged from the existing choreo → ::tenon-chat:: the moves are unchanged
