@@ -81,8 +81,8 @@ impl ToolCore for UseChoreo {
             .collect::<Vec<_>>()
             .join("\n");
         format!(
-            "Start a Tenon choreo. Check the choreos below: use if any description matches the task
-             \n\n**Available Choreo ID: description**
+            "Start a Tenon choreo. The choreos below are loaded into your current session, use if any description matches the task:
+             \n\n**Choreos loaded into your current session (ID: description)**
              \n{}",
             candidate_choreo
         )
@@ -118,7 +118,7 @@ impl ToolCore for UseChoreo {
     ) -> Result<Self::Call, Self::Error> {
         let choreo = self.choreos.resolve(&args.choreo_id).ok_or_else(|| {
             ToolExecutionError::invalid_args(format!(
-                "Choreo '{}' is not available for this agent. Available choreos: {}",
+                "Choreo '{}' is not loaded into your current session. Choreos loaded into your current session: {}",
                 args.choreo_id,
                 self.choreos
                     .iter()

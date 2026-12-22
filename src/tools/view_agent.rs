@@ -1,5 +1,5 @@
 use crate::chat::TenonAgent;
-use crate::chat::choreo::{Choreo, GotoMove, Move, MoveGotoInstruction};
+use crate::chat::choreo::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 use crate::chat::log::window::LogWindow;
 use crate::directive::{Directive, DirectiveBody, DirectiveSource};
 use crate::tools::{
@@ -183,21 +183,34 @@ fn render_choreo(choreo: &Choreo) -> serde_json::Value {
 
 fn render_move(number: usize, total: usize, choreo_move: &Move) -> serde_json::Value {
     let mut item = json!({ "title": choreo_move.title });
-    match choreo_move.instruction.resolve() {
+    set_instruction_outcome(&mut item, &choreo_move.instruction);
+    item["goto_rules"] = render_goto_rules(number, total, &choreo_move.goto_instructions);
+    item
+}
+
+/// Sets `instruction` to the resolved body, or the `status` or `error` that
+/// explains why no instruction applies.
+pub(crate) fn set_instruction_outcome(item: &mut serde_json::Value, instruction: &Instruction) {
+    match instruction.resolve() {
         Ok(text) if text.trim().is_empty() => {
             item["status"] = json!("empty, not applied");
         }
         Ok(text) => item["instruction"] = json!(text),
         Err(error) => item["error"] = json!(format!("{error:#}")),
     }
-    item["goto_rules"] = json!(
-        choreo_move
-            .goto_instructions
+}
+
+pub(crate) fn render_goto_rules(
+    number: usize,
+    total: usize,
+    rules: &[MoveGotoInstruction],
+) -> serde_json::Value {
+    json!(
+        rules
             .iter()
             .map(|rule| render_goto_rule(rule, number, total))
             .collect::<Vec<_>>()
-    );
-    item
+    )
 }
 
 /// A target past the last move ends the choreo, as the engine's choreo prompt
@@ -265,7 +278,6 @@ fn label(source: &DirectiveSource) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::choreo::Instruction;
     use crate::chat::log::LogProperties;
     use crate::clients::SelectedModel;
     use crate::config::TenonConfig;

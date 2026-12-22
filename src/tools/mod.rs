@@ -2,6 +2,7 @@ pub mod ask_question;
 pub mod edit_file;
 pub mod end_choreo;
 pub mod fetch_webpage;
+pub mod list_choreos;
 pub mod list_files;
 pub mod mcp_client;
 pub mod move_path;
@@ -16,6 +17,7 @@ pub mod search_dependency_code;
 pub mod search_text;
 pub mod use_choreo;
 pub mod view_agent;
+pub mod view_choreo;
 pub mod web_search;
 
 use crate::constants::special_chars::LINE_BREAK;
@@ -24,6 +26,7 @@ use crate::{config::WebSearchConfig, mcp::McpHubCaller, tools::web_search::Brave
 pub use ask_question::AskQuestion;
 pub use edit_file::EditFile;
 pub use fetch_webpage::FetchWebpage;
+pub use list_choreos::ListChoreos;
 pub use list_files::ListFiles;
 pub use mcp_client::McpClient;
 pub use move_path::MovePath;
@@ -45,6 +48,7 @@ pub use run_command::RunCommand;
 pub use search_dependency_code::SearchDependencyCode;
 pub use search_text::SearchText;
 pub use view_agent::ViewAgent;
+pub use view_choreo::ViewChoreo;
 pub use web_search::WebSearch;
 
 use serde_json::Value;
@@ -322,6 +326,7 @@ pub fn tool_display_summary(
         "ask_question" => "question",
         "navigate_choreo" => "move",
         "view_agent" => "agent_name",
+        "view_choreo" => "choreo_id",
         _ => return None,
     };
     args.get(core_arg).and_then(|v| v.as_str()).map(|value| {
@@ -339,6 +344,7 @@ pub fn all_tool_names() -> Vec<String> {
     let mut names: Vec<String> = vec![
         "edit_file".into(),
         "fetch_webpage".into(),
+        "list_choreos".into(),
         "list_files".into(),
         "move_path".into(),
         "read_file".into(),
@@ -347,6 +353,7 @@ pub fn all_tool_names() -> Vec<String> {
         "search_dependency_code".into(),
         "search_text".into(),
         "view_agent".into(),
+        "view_choreo".into(),
     ];
 
     if crate::get_application_config().tools.web_search.is_some() {
@@ -508,6 +515,10 @@ fn builtin_tools(log_window: Arc<RwLock<LogWindow>>) -> Vec<Option<(String, Dyna
             TenonTool::new(FetchWebpage, log_window.clone()).into(),
         )),
         Some((
+            "list_choreos".to_string(),
+            TenonTool::new(ListChoreos, log_window.clone()).into(),
+        )),
+        Some((
             "list_files".to_string(),
             TenonTool::new(ListFiles::default(), log_window.clone()).into(),
         )),
@@ -538,6 +549,10 @@ fn builtin_tools(log_window: Arc<RwLock<LogWindow>>) -> Vec<Option<(String, Dyna
         Some((
             "view_agent".to_string(),
             TenonTool::new(ViewAgent, log_window.clone()).into(),
+        )),
+        Some((
+            "view_choreo".to_string(),
+            TenonTool::new(ViewChoreo, log_window.clone()).into(),
         )),
     ];
 
