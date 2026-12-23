@@ -526,9 +526,31 @@ impl TenonLogData {
             text.lines().map(|l| l.to_string()).collect()
         }
 
+        fn tool_call_section(name: &str, args: &serde_json::Value) -> Vec<String> {
+            let call = serde_json::json!({
+                "name": name,
+                "args": args,
+            });
+            let call_yaml = serde_yaml::to_string(&call).unwrap_or_else(|_| args.to_string());
+            let mut lines = vec!["### Tool Call".to_string(), String::new()];
+            lines.extend(plain(&format_yaml_block_scalars(&call_yaml)));
+            lines.push(String::new());
+            lines
+        }
+
         match self {
             TenonLogData::User(TenonUserMessage::Text(text)) => plain(text),
-            TenonLogData::Image(image_log) => plain(&image_log.loaded_text()),
+            TenonLogData::Image(image_log) => {
+                let TenonImageLog::Tool(tool_log) = image_log;
+                let mut lines = vec!["## Content".to_string(), String::new()];
+                lines.extend(plain(&image_log.loaded_text()));
+                lines.push(String::new());
+                lines.extend(tool_call_section(
+                    &tool_log.tool_call.name,
+                    &tool_log.tool_call.args,
+                ));
+                lines
+            }
             TenonLogData::Assistant(msg) => {
                 let mut lines = Vec::new();
                 if let Some(reasoning) = &msg.reasoning {
@@ -599,11 +621,15 @@ impl TenonLogData {
                     String::new(),
                     log.id.clone(),
                     String::new(),
-                    "### Move".to_string(),
-                    String::new(),
-                    move_display,
-                    String::new(),
                 ];
+                lines.extend(tool_call_section(
+                    &log.tool_log.tool_call.name,
+                    &log.tool_log.tool_call.args,
+                ));
+                lines.push("### Move".to_string());
+                lines.push(String::new());
+                lines.push(move_display);
+                lines.push(String::new());
                 lines.push("### Choreo Title".to_string());
                 lines.push(String::new());
                 lines.extend(plain(&log.content));
@@ -640,7 +666,9 @@ impl TenonLogData {
                 lines
             }
             TenonLogData::Question(log) => {
-                let mut lines = vec!["### Question".to_string(), String::new()];
+                let mut lines =
+                    tool_call_section(&log.tool_log.tool_call.name, &log.tool_log.tool_call.args);
+                lines.push("### Question".to_string());
                 lines.extend(plain(log.question()));
                 lines.push(String::new());
                 lines.push("### Answer".to_string());
@@ -904,6 +932,16 @@ mod tests {
         let lines = log.data().detail_lines();
 
         let joined = lines.join("\n");
+        assert!(
+            joined.contains("### Tool Call"),
+            "should have Tool Call header, got: {joined}"
+        );
+        assert!(
+            joined.contains("name: navigate_choreo")
+                && joined.contains("args:\n  move: 2")
+                && joined.contains("  move_artifact: scope analysis done"),
+            "should print tool name and args in yaml, got: {joined}"
+        );
         assert!(
             joined.contains("### Artifact (Previous Move)"),
             "should have Artifact header, got: {joined}"
@@ -1262,6 +1300,67 @@ mod tests {
 
         std::fs::remove_file(&path).ok();
         std::fs::remove_dir(&dir).ok();
+    }
+
+    #[test]
+    fn test_image_detail_lines_shows_tool_call() {
+        let log = TenonLog::new(TenonLogData::Image(TenonImageLog::Tool(image_tool_log(
+            "./img/diagram.png",
+            TenonToolResult::Text(rig::agent::Text::default()),
+        ))));
+        let lines = log.data().detail_lines();
+
+        let joined = lines.join("\n");
+        assert!(
+            joined.contains("## Content"),
+            "should have Content header, got: {joined}"
+        );
+        assert!(
+            joined.contains("image loaded: ./img/diagram.png"),
+            "should still show the loaded text, got: {joined}"
+        );
+        assert!(
+            joined.contains("### Tool Call"),
+            "should have Tool Call header, got: {joined}"
+        );
+        assert!(
+            joined.contains("name: read_image")
+                && joined.contains("args:\n  filepath: ./img/diagram.png"),
+            "should print tool name and args in yaml, got: {joined}"
+        );
+        let content_pos = joined.find("## Content").unwrap();
+        let tool_call_pos = joined.find("### Tool Call").unwrap();
+        assert!(
+            content_pos < tool_call_pos,
+            "Content section should come before Tool Call, got: {joined}"
+        );
+    }
+
+    #[test]
+    fn test_question_detail_lines_shows_tool_call() {
+        let log = TenonLog::new(TenonLogData::Question(TenonQuestionLog {
+            tool_log: question_tool_log("Which module owns truncation?", "window.rs"),
+        }));
+        let lines = log.data().detail_lines();
+
+        let joined = lines.join("\n");
+        assert!(
+            joined.contains("### Tool Call"),
+            "should have Tool Call header, got: {joined}"
+        );
+        assert!(
+            joined.contains("name: ask_question")
+                && joined.contains("args:\n  question: Which module owns truncation?"),
+            "should print tool name and args in yaml, got: {joined}"
+        );
+        assert!(
+            joined.contains("### Question"),
+            "should still show the question, got: {joined}"
+        );
+        assert!(
+            joined.contains("### Answer"),
+            "should still show the answer, got: {joined}"
+        );
     }
 
     #[test]
