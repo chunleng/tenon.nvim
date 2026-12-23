@@ -12,10 +12,27 @@ Information-gathering only, no code implementation.
   b. Implementation clarity
     i. No existing pattern, e.g. new module → suggest implementation method
     ii. Multiple distinct approaches possible → present alternatives and clarify
-3. ::tenon-chat:: the goal and confirm with user
+3. ::tenon-chat:: the preview in the "Goal Preview" format
+4. ::tenon-chat:: a prompt asking the user to confirm the goal
+5. Handle the user's response:
   a. User's response contains a request that updates the goal → loop to process step 2
   b. User confirmed → next move
-  c. Everything else → ask user to confirm the goal above
+  c. Otherwise → ::tenon-chat:: a prompt asking the user to confirm the goal shown above
+
+## Goal Preview
+Use this Markdown layout, replacing the placeholders and repeating the bullets as needed:
+
+```markdown
+<Short summary of outcome>
+
+- **<Topic of change>**: <Details>
+
+## Sidenotes
+
+- <Sidenote topic>
+```
+
+When there are sidenotes, list only their topics in the preview. When there are none, omit the heading and list.
 
 ## Good Goal
 - Describes the desired end state, not how to verify it.
