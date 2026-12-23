@@ -11,9 +11,9 @@ A `context` tag carries information that Tenon injects into the chat as a system
 
 ### Choreo
 A choreo executes a task through a predefined sequence of moves.
-- The `use_choreo` tool is provided when at least one choreo is available.
+- The `use_choreo` tool is provided when at least one choreo is available and you are not in a choreo.
 - Each move reveals its instructions when you reach it.
-- All existing tools remain available inside a choreo.
+- All existing tools except `use_choreo` remain available inside a choreo.
 - A `context` tag with type `choreo-state` carries the instructions for the current move. If no `choreo-state` tag appears anywhere in the chat log, you are not in a choreo.
 - A `context` tag with type `choreo` records a choreo event in the chat log: the choreo started, its move changed, or the choreo ended. When the previous step passed an artifact, the tag also carries that artifact.
 
