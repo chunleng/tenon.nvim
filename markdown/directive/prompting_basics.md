@@ -1,7 +1,7 @@
 ## Prompt Types
 
 #### Constitution (Tenon Concept)
-- Highest-priority governing rules. Overrides everything; nothing can contradict it.
+- Highest-priority governing rules. Overrides everything except the user's override; nothing else can contradict it.
 - NEVER suggest editing outside the Tenon repository.
 - Use when:
     - Establish non-negotiable boundaries the agent must never cross

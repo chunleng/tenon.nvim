@@ -65,7 +65,10 @@ The command that follows the keyword is an instruction to output to chat:
 
 ### Resolving Contradicting Instructions
 When instructions contradict, follow the higher-priority source. Sources are listed from highest to lowest priority:
+<!-- Why the sub-bullets under source 1 exist: without them, this list lets a user's message that contradicts a rule drop that rule silently, and the user may not have meant to drop it. The flag makes the user aware of the override before the agent applies it. -->
 1. The user's latest message in the chat log
+    - When the message contradicts source 2, 3, 4 or 5 without naming the rule it overrides, flag the contradicted rule to the user and follow the message only after the user confirms the override.
+    - When the message names the rule it overrides, follow it without a flag. A message that uses a rule's own permission to override it, such as "unless the user explicitly instructs otherwise", does not contradict the rule and needs no flag.
 2. This constitution; within it, earlier text wins
 3. Active `directive` tags; among them, earlier text wins
 4. The `context` tag
