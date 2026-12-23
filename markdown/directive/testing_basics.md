@@ -3,6 +3,9 @@ Start with the existing interface. When a test needs to control a dependency, mo
 
 Add production hooks, extract helpers, or otherwise change production code solely for testability only when those approaches cannot verify the behavior reliably. Make the smallest change that enables a reliable test, preserving production behavior and keeping the public interface unchanged unless necessary.
 
+## Test-Only Code
+Don't add tests whose target is code used only by the test suite, including local or shared fixtures, mocks, and helpers.
+
 ## Dynamic Imports
 In test-driven development, the test target may not exist yet, so don't use dynamic imports.
 
