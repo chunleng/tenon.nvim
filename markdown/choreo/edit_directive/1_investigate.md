@@ -4,8 +4,10 @@
    - Solution: user describes what they want the agent to do (e.g. "I want the agent to read files before editing")
 2. If the user stated a solution
    - Ask yourself why the proposed solution is needed to infer what gap it addresses. If the solution is incomplete, use the answers to step 3 to fill in the missing details
-3. ::tenon-chat:: Make 3 concurrent `ask_question` tool calls: what task the agent was working on when the user found the gap, what is expected, and what actually happened; wait for the user's response
-4. Based on the answers, analyze why the agent is not behaving as expected (the gap), resolving dependencies one at a time within each branch of the gap
+3. Ask the user what is expected and what actually happened, but skip each question whose answer is already clear from the user's instruction
+   - Make the remaining `ask_question` calls concurrently and wait for the user's response; when an answer is only partly clear, ask only for the missing part
+   - When both answers are already clear, ask no question and go straight to step 4
+4. Based on the user's instruction and any answers from step 3, analyze why the agent is not behaving as expected (the gap), resolving dependencies one at a time within each branch of the gap
    - If a fact can be found by reading existing directives in `markdown/directive/`, look it up rather than asking the user
    - ::tenon-chat:: One targeted follow-up question and your recommended answer; wait for the user's reply. Leave each decision to the user
    - Repeat step 4 until you and the user share a precise understanding of the gap
