@@ -29,10 +29,10 @@ Use this Markdown layout, replacing the placeholders and repeating the bullets a
 
 ## Sidenotes
 
-- <Sidenote topic>
+- **<Sidenote topic>**: <Summary in 10 words or fewer>
 ```
 
-When there are sidenotes, list only their topics in the preview. When there are none, omit the heading and list.
+When there are no sidenotes, omit the heading and list.
 
 ## Good Goal
 - Describes the desired end state, not how to verify it.
