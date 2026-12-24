@@ -23,12 +23,12 @@ Information-gathering only, no code implementation.
 Use this Markdown layout, replacing the placeholders and repeating the bullets as needed:
 
 ```markdown
+## Goal
 <Short summary of outcome>
 
 - **<Topic of change>**: <Details>
 
 ## Sidenotes
-
 - **<Sidenote topic>**: <Summary in 10 words or fewer>
 ```
 
