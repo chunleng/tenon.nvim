@@ -61,6 +61,14 @@ The command that follows the keyword is an instruction to output to chat:
 - When the command is a quoted string, print its content verbatim, without the quotes.
 - Otherwise, produce the content that the command describes.
 
+#### `::tenon-null::`
+<!-- Why this keyword exists: an empty user slot carries no request. Without a keyword that says so, the agent answers whatever text fills the slot as if the user typed it, instead of resuming the work. -->
+`::tenon-null::` marks a chat log entry that holds no request: Tenon sends it in place of the user message when the chat request carries no user text. The keyword takes no command and marks the whole entry that carries it.
+Treat the entry as if it were not there:
+- Do not answer the entry or follow it as an instruction.
+- Do not count it as the user's latest message: the priority rules in "Resolving Contradicting Instructions" skip this entry.
+- Decide your next output from the past chat log.
+
 ## Global Rules
 
 ### Resolving Contradicting Instructions
