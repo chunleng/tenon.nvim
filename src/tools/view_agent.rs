@@ -1,7 +1,7 @@
 use crate::chat::TenonAgent;
 use crate::chat::choreo::{Choreo, GotoMove, Instruction, Move, MoveGotoInstruction};
 use crate::chat::log::window::LogWindow;
-use crate::directive::{Directive, DirectiveBody, DirectiveSource};
+use crate::directive::{DirectiveBody, DirectiveSource};
 use crate::tools::{
     McpClient, ToolCore, ToolCoreCall, UnmatchedReason, lookup_mcp_tools, select_tools,
 };
@@ -108,8 +108,13 @@ fn render_report(
     agent: &TenonAgent,
     mcp_tools: Result<Vec<McpClient>, String>,
 ) -> String {
-    let directives: Vec<serde_json::Value> =
-        agent.directive.iter().flat_map(render_directive).collect();
+    let directives: Vec<serde_json::Value> = agent
+        .directive
+        .iter()
+        .flat_map(|directive| {
+            render_source_entries(&directive.source, directive.condition.as_deref())
+        })
+        .collect();
     let choreos: Vec<serde_json::Value> = agent
         .choreos
         .iter()
@@ -232,20 +237,24 @@ fn render_goto_rule(rule: &MoveGotoInstruction, number: usize, total: usize) -> 
     item
 }
 
-/// One entry per resolved piece, or a single entry carrying the error when
-/// the directive could not be resolved as a whole.
-fn render_directive(directive: &Directive) -> Vec<serde_json::Value> {
-    let condition = |item: &mut serde_json::Value| {
-        if let Some(condition) = &directive.condition {
+/// One entry per resolved piece, each carrying `condition` when given, or a
+/// single entry carrying the error when the source could not be resolved as
+/// a whole.
+pub(crate) fn render_source_entries(
+    source: &DirectiveSource,
+    condition: Option<&str>,
+) -> Vec<serde_json::Value> {
+    let set_condition = |item: &mut serde_json::Value| {
+        if let Some(condition) = condition {
             item["condition"] = json!(condition);
         }
     };
-    match directive.source.resolve_entries() {
+    match source.resolve_entries() {
         Ok(entries) => entries
             .iter()
             .map(|entry| {
                 let mut item = json!({ "id": entry.id });
-                condition(&mut item);
+                set_condition(&mut item);
                 match &entry.body {
                     DirectiveBody::Content(body) => item["body"] = json!(body),
                     DirectiveBody::Missing => item["status"] = json!("missing, not applied"),
@@ -255,8 +264,8 @@ fn render_directive(directive: &Directive) -> Vec<serde_json::Value> {
             })
             .collect(),
         Err(error) => {
-            let mut item = json!({ "id": label(&directive.source) });
-            condition(&mut item);
+            let mut item = json!({ "id": label(source) });
+            set_condition(&mut item);
             item["error"] = json!(format!("{error:#}"));
             vec![item]
         }
@@ -281,7 +290,7 @@ mod tests {
     use crate::chat::log::LogProperties;
     use crate::clients::SelectedModel;
     use crate::config::TenonConfig;
-    use crate::directive::{DirectiveSource, PresetContent};
+    use crate::directive::{Directive, DirectiveSource, PresetContent};
     use crate::tools::{EditFile, ReadFile, resolve_tools, tool_display_summary};
     use crate::utils::markdown::TenonMarkdown;
     use std::path::PathBuf;

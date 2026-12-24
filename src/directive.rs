@@ -9,7 +9,7 @@ use crate::utils::markdown::TenonMarkdown;
 
 /// Describes where a directive's content comes from: user files or a named
 /// registry preset.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DirectiveSource {
     /// File paths. Relative paths are resolved against the current working directory.
     /// Each file resolves into its own `<directive>` tag.
@@ -20,7 +20,7 @@ pub enum DirectiveSource {
 }
 
 /// The content of a registry preset: inline text or a preset file.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PresetContent {
     /// Inline text.
     Text(String),
@@ -58,35 +58,8 @@ impl DirectiveSource {
     /// these errors carry the file path and YAML cause.
     pub fn resolve_entries(&self) -> Result<Vec<DirectiveEntry>> {
         match self {
-            DirectiveSource::File { paths } => paths
-                .iter()
-                .map(|path| {
-                    Ok(DirectiveEntry {
-                        id: path.display().to_string(),
-                        body: parse_file_body(path)?,
-                    })
-                })
-                .collect(),
-            DirectiveSource::Preset { id, content } => {
-                let body = match content {
-                    PresetContent::Text(value) => {
-                        content_or_empty(TenonMarkdown::parse(value)?.body)
-                    }
-                    PresetContent::File(path) => match parse_file_body(path)? {
-                        DirectiveBody::Content(body) => DirectiveBody::Content(body),
-                        _ => {
-                            return Err(anyhow!(
-                                "Preset file not found or empty: {}",
-                                path.display()
-                            ));
-                        }
-                    },
-                };
-                Ok(vec![DirectiveEntry {
-                    id: id.clone(),
-                    body,
-                }])
-            }
+            DirectiveSource::File { paths } => paths.iter().map(|path| file_entry(path)).collect(),
+            DirectiveSource::Preset { id, content } => Ok(vec![preset_entry(id, content)?]),
         }
     }
 
@@ -116,6 +89,34 @@ impl DirectiveSource {
             .collect::<Vec<_>>();
         Ok(tags.join("\n"))
     }
+}
+
+/// The entry of one configured file, resolved on its own.
+pub(crate) fn file_entry(path: &Path) -> Result<DirectiveEntry> {
+    Ok(DirectiveEntry {
+        id: path.display().to_string(),
+        body: parse_file_body(path)?,
+    })
+}
+
+/// The entry of a preset, resolved on its own.
+pub(crate) fn preset_entry(id: &str, content: &PresetContent) -> Result<DirectiveEntry> {
+    let body = match content {
+        PresetContent::Text(value) => content_or_empty(TenonMarkdown::parse(value)?.body),
+        PresetContent::File(path) => match parse_file_body(path)? {
+            DirectiveBody::Content(body) => DirectiveBody::Content(body),
+            _ => {
+                return Err(anyhow!(
+                    "Preset file not found or empty: {}",
+                    path.display()
+                ));
+            }
+        },
+    };
+    Ok(DirectiveEntry {
+        id: id.to_string(),
+        body,
+    })
 }
 
 /// Parses a Markdown file through `TenonMarkdown`, resolving relative paths
