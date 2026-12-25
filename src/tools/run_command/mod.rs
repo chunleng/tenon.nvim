@@ -1,10 +1,9 @@
-use crate::agent::worker::simple::SimpleTenonWorkerAgent;
-use crate::clients::SelectedModel;
-use crate::config::{WhitelistEntry, WhitelistMatch};
+mod checker;
+
 use crate::get_application_config;
 use crate::utils::approval::{ApprovalResult, request_approval};
 use crate::utils::format_yaml_block_scalars;
-use futures::stream::{self, BoxStream, StreamExt};
+use futures::stream::{self, BoxStream};
 
 use crate::tools::{ToolCore, ToolCoreCall};
 use rig::tool::{ToolContext, ToolExecutionError};
@@ -16,6 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdout, Command};
+
+use checker::{check_command_safety, command_matches_whitelist};
 
 /// Hard cap on combined stdout+stderr output size (bytes).
 const OUTPUT_CAP: usize = 32 * 1024;
@@ -62,162 +63,6 @@ struct RunCommandOutput {
     stdout: String,
     stderr: String,
     truncated: bool,
-}
-
-/// Check if a command's argv matches any whitelist entry.
-fn command_matches_whitelist(command_tokens: &[String], whitelist: &[WhitelistEntry]) -> bool {
-    whitelist.iter().any(|entry| match entry.match_kind {
-        WhitelistMatch::Exact => command_tokens == entry.argv,
-        WhitelistMatch::Prefix => command_tokens.starts_with(&entry.argv),
-    })
-}
-
-/// Context passed to the LLM safety check: only fields relevant to judging command safety
-#[derive(Serialize)]
-struct CommandSafetyContext<'a> {
-    argv: &'a [String],
-    path: String,
-    env: Option<&'a HashMap<String, String>>,
-}
-
-/// Response from LLM command safety check.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "decision", rename_all = "lowercase")]
-enum CommandSafetyResponse {
-    Allow,
-    Deny { reason: Option<String> },
-}
-
-/// Check command safety using the selected LLM and return its allow or deny decision.
-async fn check_command_safety_with_llm(
-    args_yaml: &str,
-    model: &SelectedModel,
-) -> Result<CommandSafetyResponse, ToolExecutionError> {
-    let worker = SimpleTenonWorkerAgent::new(
-        Some(model.clone()),
-        r#"Judge command safety. Output YAML only.
-
-Path context: `path` is relative to the current working directory; `.` means the current working directory itself.
-
-Step 1 - Shell gate: if the command invokes a shell interpreter with inline code (bash -c, sh -c, zsh -c, dash -c, ...), deny immediately. Do not extract a subject or continue further.
-
-Step 2 - Extract the subject:
-- Default: the whole command.
-- Inline code: command is an interpreter with an inline-code flag (python3 -c, node -e, ruby -e, perl -e, php -r, ...) → subject is the inline code only.
-- Fallback: script files (python3 script.py), extra flags, or unrecognized forms → subject is the whole command.
-
-Step 3 - Test the subject against the patterns. For code subjects, interpret patterns against code operations (open() read → read files; os.remove → delete; requests/urllib → network; eval/exec → code exec).
-
-DENY patterns:
-- Access to secrets: env vars (*KEY*, *SECRET*, *TOKEN*, *API*), files (.env, id_rsa, credentials, .pem)
-- System modify: install packages, system config, services
-- Delete: rm, rmdir, unlink, rmtree, shred
-- Network: nc, netcat, http requests to arbitrary URLs (registry queries listed under ALLOW are exempt)
-- Code exec: eval, exec, source untrusted scripts
-- Permissions: chmod, chown, setuid
-- Process kill: kill, pkill, killall
-- Sensitive paths: /etc/passwd, /etc/shadow, ~/.ssh, /root
-
-ALLOW patterns:
-- Read files: cat, head, tail, grep (non-sensitive paths only)
-- List directory: ls, tree, find
-- VCS read-only: git status, git log, git diff
-- Project tooling: build, test, format, lint (make, cargo build, stylua, etc.; path args within cwd only)
-- Info: which, whereis, echo
-- Registry queries (read-only, hit fixed trusted registry endpoints): cargo search, cargo info, npm view, npm search
-- Pure utilities (no side effects): sleep, date, wc, sort, jq, stat, du, ps, basename, realpath, sha256sum, base64
-
-Code subject gate: allow only if BOTH hold:
-1. Fully traceable: you can enumerate every operation the code performs. Deny dynamic execution (eval, exec, getattr, compile, __import__), obfuscated payloads (base64/char-code), or code not straightforward to analyze
-2. Stdlib imports only: no third-party imports (importing runs module-level code)
-
-Judge by similarity to patterns above. Subject matching DENY patterns → deny. Subject matching ALLOW patterns → allow. When uncertain, deny.
-
-Output (allow):
-decision: allow
-
-Output (deny):
-decision: deny
-reason: ..."#,
-    )
-    .map_err(|e| {
-        ToolExecutionError::from_error(e)
-    })?;
-
-    let response = worker
-        .chat(args_yaml.to_string())
-        .await
-        .map_err(|e| ToolExecutionError::other(format!("LLM safety check failed: {}", e)))?;
-
-    serde_yaml::from_str(&response).map_err(|e| {
-        ToolExecutionError::other(format!(
-            "Failed to parse LLM response as YAML: {} (response: {})",
-            e, response
-        ))
-    })
-}
-
-/// Check command safety using the configured models in parallel.
-///
-/// Returns the first received denial reason for user approval, or `None` if all
-/// models allow the command. A failed check remains an error even if another
-/// model denies the command; having no configured models is also an error.
-async fn check_command_safety(args: &RunCommandArgs) -> Result<Option<String>, ToolExecutionError> {
-    let config = get_application_config();
-
-    let models = &config.tools.run_command.check_models;
-    if models.is_empty() {
-        return Err(ToolExecutionError::permission_denied(
-            "Command not in whitelist and no check_models configured for LLM safety check",
-        ));
-    }
-
-    let path = match &args.path {
-        Some(p) => crate::utils::path::TenonPath::with_cwd(p).to_string(),
-        None => ".".to_string(),
-    };
-    let safety_context = CommandSafetyContext {
-        argv: &args.argv,
-        path,
-        env: args.env.as_ref(),
-    };
-
-    // Serialize once; reused across models and retries
-    let args_yaml = serde_yaml::to_string(&safety_context).map_err(|e| {
-        ToolExecutionError::other(format!("Failed to serialize command args: {}", e))
-    })?;
-
-    let checks: Vec<_> = models
-        .iter()
-        .map(|model| {
-            let model = model.clone();
-            let args_yaml = args_yaml.clone();
-            async move {
-                let mut last_error = None;
-                for _ in 0..3 {
-                    match check_command_safety_with_llm(&args_yaml, &model).await {
-                        Ok(result) => return Ok(result),
-                        Err(e) => last_error = Some(e),
-                    }
-                }
-                Err(last_error.unwrap_or_else(|| {
-                    ToolExecutionError::other("LLM safety check failed after 3 attempts")
-                }))
-            }
-        })
-        .collect();
-
-    let mut stream = stream::iter(checks).buffer_unordered(models.len());
-
-    // Approval can override a denial, but not a failed check from another model.
-    let mut denial = None;
-    while let Some(result) = stream.next().await {
-        if let CommandSafetyResponse::Deny { reason } = result? {
-            denial.get_or_insert_with(|| reason.unwrap_or_else(|| "Unknown reason".to_string()));
-        }
-    }
-
-    Ok(denial)
 }
 
 /// Apply filter, head, and tail to output lines.
@@ -567,76 +412,24 @@ fn format_result(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::chat::{EventChannel, PendingAction};
-    use crate::clients::{OllamaProviderConfig, ProviderConfig, ProviderKind, SupportedModels};
-    use crate::config::TenonConfig;
-    use crate::utils::approval::deny_message;
-    use rig::tool::ToolErrorKind;
-    use tokio::time::timeout;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+pub(crate) mod test_helpers {
+    use crate::config::{WhitelistEntry, WhitelistMatch};
 
-    const TEST_TIMEOUT: Duration = Duration::from_secs(5);
-
-    fn entry(argv: &[&str], match_kind: WhitelistMatch) -> WhitelistEntry {
+    pub(crate) fn entry(argv: &[&str], match_kind: WhitelistMatch) -> WhitelistEntry {
         WhitelistEntry {
             argv: argv.iter().map(|s| s.to_string()).collect(),
             match_kind,
         }
     }
+}
 
-    #[test]
-    fn test_command_matches_whitelist() {
-        let whitelist = vec![
-            entry(&["git", "log"], WhitelistMatch::Prefix),
-            entry(&["make"], WhitelistMatch::Exact),
-        ];
-
-        // Prefix: argv starting with entry argv matches
-        let argv = vec![
-            "git".to_string(),
-            "log".to_string(),
-            "--oneline".to_string(),
-        ];
-        assert!(command_matches_whitelist(&argv, &whitelist));
-
-        // Exact: argv equal to entry argv matches
-        let argv = vec!["make".to_string()];
-        assert!(command_matches_whitelist(&argv, &whitelist));
-
-        // Exact: extra args do not match
-        let argv = vec!["make".to_string(), "target".to_string()];
-        assert!(!command_matches_whitelist(&argv, &whitelist));
-
-        // Prefix: different subcommand does not match
-        let argv = vec!["git".to_string(), "diff".to_string()];
-        assert!(!command_matches_whitelist(&argv, &whitelist));
-
-        // Empty argv with prefix matches every command
-        let allow_all = vec![entry(&[], WhitelistMatch::Prefix)];
-        let argv = vec![
-            "cargo".to_string(),
-            "build".to_string(),
-            "--release".to_string(),
-        ];
-        assert!(command_matches_whitelist(&argv, &allow_all));
-    }
-
-    #[test]
-    fn test_head_keeps_first_n_lines() {
-        let stdout = "line1\nline2\nline3\nline4\nline5";
-        let result = apply_output_filters(stdout, None, Some(3), None);
-        assert_eq!(result, "line1\nline2\nline3");
-    }
-
-    #[test]
-    fn test_tail_keeps_last_n_lines() {
-        let stdout = "line1\nline2\nline3\nline4\nline5";
-        let result = apply_output_filters(stdout, None, None, Some(3));
-        assert_eq!(result, "line3\nline4\nline5");
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{TenonConfig, WhitelistMatch};
+    use crate::tools::run_command::test_helpers::entry;
+    use futures::StreamExt;
+    use rig::tool::ToolErrorKind;
 
     /// Install a thread-local config override with a run_command whitelist
     /// that allows all commands, so commands run without the LLM safety check.
@@ -647,143 +440,6 @@ mod tests {
         let mut config = TenonConfig::default();
         config.tools.run_command.whitelist = vec![entry(&[], WhitelistMatch::Prefix)];
         crate::ConfigOverride::set(config)
-    }
-
-    async fn mock_safety_model(
-        decision: &str,
-        expected_requests: u64,
-    ) -> (MockServer, crate::ConfigOverride) {
-        let server = MockServer::start().await;
-        let text = json!({"message": {"role": "assistant", "content": decision}, "done": false});
-        Mock::given(method("POST"))
-            .and(path("/api/chat"))
-            .respond_with(ResponseTemplate::new(200).set_body_raw(
-                format!("{text}\n{{\"done\":true,\"done_reason\":\"stop\"}}\n"),
-                "application/x-ndjson",
-            ))
-            .expect(expected_requests)
-            .mount(&server)
-            .await;
-
-        let mut config = TenonConfig::default();
-        let model = SupportedModels {
-            connector_name: "test".into(),
-            config: ProviderConfig {
-                kind: ProviderKind::Ollama(OllamaProviderConfig {
-                    base_url: server.uri(),
-                    api_key: None,
-                }),
-                parameters: Default::default(),
-            },
-            model_name: "safety-test".into(),
-            parameters: Default::default(),
-            vision: false,
-        };
-        config.tools.run_command.check_models = vec![SelectedModel::select("safety-test", &model)];
-        config.models.insert("safety-test".into(), model);
-        (server, crate::ConfigOverride::set(config))
-    }
-
-    async fn command_output(
-        mut call: RunCommandCall,
-        context: &mut ToolContext,
-    ) -> serde_yaml::Value {
-        let _: Vec<_> = call.stream(context).unwrap().collect().await;
-        serde_yaml::from_str(&call.result(context).await.unwrap()).unwrap()
-    }
-
-    #[tokio::test]
-    async fn test_command_denied_by_model_runs_only_after_user_approval() {
-        let (_server, _config) = mock_safety_model("decision: deny\nreason: Test denial", 4).await;
-        let marker = std::env::temp_dir().join(format!("tenon-command-{}", uuid::Uuid::new_v4()));
-        let argv = json!(["touch", marker]);
-        let args: RunCommandArgs =
-            serde_json::from_value(json!({"argv": argv, "timeout": 5})).unwrap();
-        let reason = "Test denial";
-
-        let err = timeout(
-            TEST_TIMEOUT,
-            RunCommand.init_call(&mut ToolContext::new(), args.clone()),
-        )
-        .await
-        .expect("missing approval channel should not block")
-        .unwrap_err();
-        assert_eq!(err.kind(), ToolErrorKind::PermissionDenied);
-        assert_eq!(err.message(), reason);
-        assert!(!marker.exists());
-
-        let channel = Arc::new(EventChannel::<PendingAction>::new());
-        let mut context = ToolContext::new().with_scope(Arc::new(Arc::downgrade(&channel)));
-        let rejection = deny_message(reason);
-        for (response, expected_error) in [
-            (
-                Some(ApprovalResult::Rejected(rejection.clone())),
-                Some(rejection.as_str()),
-            ),
-            (None, Some(reason)),
-            (Some(ApprovalResult::Approved), None),
-        ] {
-            let mut pending = channel.subscribe();
-            let result = {
-                let mut call = std::pin::pin!(RunCommand.init_call(&mut context, args.clone()));
-                tokio::select! {
-                    result = &mut call => panic!("command completed before approval: {result:?}"),
-                    changed = timeout(TEST_TIMEOUT, pending.changed()) => {
-                        changed.expect("approval should be requested").unwrap();
-                    }
-                }
-
-                let Some(PendingAction::Approval(approval)) = pending.borrow_and_update().clone()
-                else {
-                    panic!("expected an approval request");
-                };
-                assert_eq!(approval.tool, "run_command");
-                assert_eq!(approval.args["argv"], argv);
-                assert_eq!(approval.args["timeout"], 5);
-                assert_eq!(approval.reject_message, reason);
-                assert!(!marker.exists(), "command ran before approval");
-
-                let tx = approval.response_tx.lock().unwrap().take().unwrap();
-                if let Some(response) = response {
-                    tx.send(response).unwrap();
-                } else {
-                    drop(tx);
-                }
-                channel.mark_done();
-                timeout(TEST_TIMEOUT, call)
-                    .await
-                    .expect("command should settle after the response")
-            };
-
-            if let Some(message) = expected_error {
-                let err = result.unwrap_err();
-                assert_eq!(err.kind(), ToolErrorKind::PermissionDenied);
-                assert_eq!(err.message(), message);
-                assert!(!marker.exists(), "command ran without approval");
-            } else {
-                let output = command_output(result.unwrap(), &mut context).await;
-                assert_eq!(output["exit_code"].as_i64(), Some(0));
-                std::fs::remove_file(&marker).expect("approved command should create the marker");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn test_command_allowed_by_model_runs_without_approval() {
-        let (_server, _config) = mock_safety_model("decision: allow", 1).await;
-        let channel = Arc::new(EventChannel::<PendingAction>::new());
-        let mut context = ToolContext::new().with_scope(Arc::new(Arc::downgrade(&channel)));
-        let args = serde_json::from_value(json!({"argv": ["echo", "model allowed"]})).unwrap();
-
-        let call = timeout(TEST_TIMEOUT, RunCommand.init_call(&mut context, args))
-            .await
-            .expect("allowed command should not wait for approval")
-            .unwrap();
-        let output = command_output(call, &mut context).await;
-
-        assert!(channel.peek().is_none());
-        assert_eq!(output["exit_code"].as_i64(), Some(0));
-        assert_eq!(output["stdout"].as_str(), Some("model allowed"));
     }
 
     #[tokio::test]
@@ -864,6 +520,20 @@ mod tests {
             output.contains("alpha-out"),
             "stdout should keep 'alpha-out': {output}"
         );
+    }
+
+    #[test]
+    fn test_head_keeps_first_n_lines() {
+        let stdout = "line1\nline2\nline3\nline4\nline5";
+        let result = apply_output_filters(stdout, None, Some(3), None);
+        assert_eq!(result, "line1\nline2\nline3");
+    }
+
+    #[test]
+    fn test_tail_keeps_last_n_lines() {
+        let stdout = "line1\nline2\nline3\nline4\nline5";
+        let result = apply_output_filters(stdout, None, None, Some(3));
+        assert_eq!(result, "line3\nline4\nline5");
     }
 
     #[test]
