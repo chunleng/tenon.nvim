@@ -18,7 +18,7 @@ pub fn choreo() -> Choreo {
                     },
                     MoveGotoInstruction {
                         to: GotoMove::Next,
-                        condition: Some("show user latest goal and confirmed with user".to_string()),
+                        condition: Some("the user confirmed the latest goal preview".to_string()),
                         output_to_choreo_memory: Some("goal".to_string()),
                     },
                 ],
@@ -28,11 +28,28 @@ pub fn choreo() -> Choreo {
                 instruction: Instruction::Text(
                     include_str!("../../../markdown/choreo/implement_code_together/2_prepare_test.md").into(),
                 ),
-                goto_instructions: vec![MoveGotoInstruction {
-                    to: GotoMove::Next,
-                    condition: Some("test(s) edited (if needed) and confirmed with user".to_string()),
-                    output_to_choreo_memory: None,
-                }],
+                goto_instructions: vec![
+                    MoveGotoInstruction {
+                        to: GotoMove::Next,
+                        condition: Some(
+                                "the goal is not test-only, and the user confirmed the tests, told to \
+                                 skip them, or stated no test is needed"
+                                    .to_string(),
+                        ),
+                        output_to_choreo_memory: None,
+                    },
+                    MoveGotoInstruction {
+                        to: GotoMove::Move(1),
+                        condition: Some(
+                                "the user's reply changes the goal, OR the user's answer to a test \
+                                 verification finding leaves nothing to implement, OR the goal is \
+                                 test-only and the user confirmed the tests, told to skip them, or \
+                                 stated no test is needed"
+                                    .to_string(),
+                        ),
+                        output_to_choreo_memory: None,
+                    },
+                ],
             },
             Move {
                 title: "Implement".to_string(),
@@ -41,7 +58,7 @@ pub fn choreo() -> Choreo {
                 ),
                 goto_instructions: vec![MoveGotoInstruction {
                     to: GotoMove::Move(1),
-                    condition: Some("user confirmed implementation".to_string()),
+                    condition: Some("the user confirmed the implementation".to_string()),
                     output_to_choreo_memory: None,
                 }],
             },

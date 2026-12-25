@@ -1,67 +1,78 @@
 ## Process
 Tests only, no code implementation.
 
-If user mentions no test is needed for this goal or in general, and a directive condition permits skipping the test, navigate to next move without confirmation.
+1. When the user states that no test is needed for this goal or in general:
+   - The goal is test-only → navigate to move 1, since nothing is left to do
+   - Otherwise → navigate to the next move without confirmation
+2. Design the tests for the goal:
+   - Behavior changes:
+     - Search existing tests related to goal files/code
+     - Decide what happens to each existing test found, based on the behavior it asserts:
+       - The goal leaves that behavior as is → keep the test unchanged
+       - The goal changes that behavior → update the test: add or remove assertions
+       - The goal removes that behavior and the test asserts nothing else → remove the test
+     - Add a new test only when needed: create a new test or append the assertion to an existing test, which then counts as updated
+   - No behavior change (refactoring or test-only goal):
+     - Test-only goal → the test the user asks for is the new test; existing tests stay unchanged
+     - Refactoring:
+       - Search tests covering code to be refactored → these are unchanged test targets
+         - Update a test only when it must change to pass after refactoring
+       - Code to be refactored not covered by any test → add a test only when needed: create test that passes after refactoring
+3. Apply the decisions of step 2 to the test files: create new tests, update existing tests, delete removed tests
+4. Verify tests:
+   - Behavior changes:
+     - Run the new and updated tests → a test asserting the goal's new behavior must fail before code change
+     - Such a test passes → find out why:
+       - The goal behavior is already implemented → ::tenon-chat:: the finding that the goal behavior is already implemented and a question asking how to proceed with the goal
+         - The answer changes the goal → undo the step 3 test file edits and navigate to move 1
+         - The answer changes the tests → loop back to process step 2
+         - The answer leaves nothing to implement → undo the step 3 test file edits and navigate to move 1
+       - Otherwise → the test does not capture the change: revise it until it fails because the goal behavior is missing
+     - Run the unchanged tests → they pass before the code change
+   - No behavior change:
+     - Run tests and capture status
+     - A new test fails → ::tenon-chat:: the finding that the behavior the test asserts is missing or wrong and a question asking how to proceed with the goal
+       - Handle the answer with the three branches under the finding "The goal behavior is already implemented" in "Behavior changes"
+     - Otherwise → a test may pass or fail, depending on test modification and refactoring type
+5. ::tenon-chat:: the test targets and the removed tests in the format of "Template: Test targets"
+6. ::tenon-chat:: a prompt asking the user to confirm the tests
+7. Handle the user's response:
+   - The user asked to add, remove, or change a test → loop back to process step 2
+   - The user asked to skip some of the tests → undo the step 3 edits for those tests only, then loop back to process step 5 to show and confirm the remaining tests:
+     - A skipped new or unchanged test leaves the test targets
+     - A skipped updated test returns to its previous form and counts as an unchanged test target
+   - The user told to skip the tests → undo all test file edits of step 3, so that `tests` is `[]`; test preparation is complete
+   - The user's reply changes the goal → undo the step 3 test file edits and navigate to move 1
+   - The user confirmed the tests → test preparation is complete
+   - Any other reply, such as a question or an unclear remark → answer it, then loop back to process step 6
 
-Determine if code behavior changes:
-- No → follow "Behavior changes" section
-- Yes → follow "Refactor changes" section
+## Template: Test targets
+```markdown
+**Removed tests**
+- {test_file}::{test_name}: {why the test is no longer needed}
 
-### Refactor changes
-1. Search tests covering code to be refactored
-   - Modify test so they pass after refactoring
-2. Ensure test coverage
-   - Code to be refactored not covered by any test → create test that passes after refactoring
-3. Apply "Test Value Filter" to the candidate tests
-4. Perform necessary edit on test files (kept tests only)
-5. Verify tests
-   - Run tests and capture status
-   - Test may pass or fail, depending on test modification and refactoring type
-6. Follow "Confirm with User" section
+**Unchanged existing tests**
+- {test_file}::{test_name}
 
-### Behavior changes
-1. Search existing tests related to goal files/code
-2. Identify candidate tests asserting goal behavior
-   - Use "Decision: Modify vs. Create test" to create new test or append to existing
-3. Apply "Test Value Filter" to the candidate tests
-4. Perform necessary edit on test files (kept tests only)
-5. Verify tests
-   - Run test → when behavior changes, test must fail before code change
-   - Test passes → ask: "Implemented already, or how to adjust test to capture the change?"
-6. Follow "Confirm with User" section
+**New tests**
+- {test_file}::{test_name}: asserts {behavior}
 
-### Test Value Filter
-A goal may need multiple tests, but not all candidate tests are worth writing. Follow the Testing Basics directive when testing.
-
-A designed test violates Testing Basics → question the test:
-1. Is there a better way to design it? → redesign and re-check
-2. Otherwise, is static verification (e.g. type check, build) enough to verify the change? → drop the test
-3. Neither → keep the test
-
-Dropped tests are dropped silently. Only kept tests are shown to the user.
-
-No valuable test remains → navigate to next move without confirmation.
-
-### Confirm with User
-1. ::tenon-chat:: the kept test targets
-2. Say "Please confirm the test"
-   - User confirmed, test created/modified or told to skip → next move
-   - User requests changes → loop to process step 1
-
-## Decision: Modify vs. Create test
-**Cohesion test:** Would both verifications fail for the same reason?
-- Yes → Same concept → Modify existing test
-- No → Different concepts → Create separate test
-
-**Example:**
-- Changing password length requirement → Modify `test_password_validation` (fails for same reason: invalid length)
-- Adding password complexity check → Create `test_password_complexity` (fails for different reason: missing special character, not length)
+**Updated existing tests**
+- {test_file}::{test_name}:
+  - added: {assertion}
+  - removed: {assertion}
+```
+Leave out a group that has no tests, and an added or removed line that has no assertion to list.
 
 ## Artifact
+- The test targets only: unchanged, updated, and new tests
+- A removed test is not included
+- `status` is the test's status before the code change
+- The list is `[]` when there is no test target
+
 ```yaml
 tests:
   - test_file: path/to/test/file
     test_name: test function name
     status: failing|passing
-    purpose: why this test is crucial for verifying the change
 ```
