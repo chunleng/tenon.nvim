@@ -231,11 +231,16 @@ mod tests {
 
         assert!(result.is_ok());
 
-        // Verify that choreo move was updated
+        // Verify that choreo move was updated and the artifact was stored in memory
+        // (implement_code's move 1 goto sets output_to_choreo_memory to "goal")
         {
             let guard = active.read().unwrap();
             let active_choreo = guard.as_ref().unwrap();
             assert_eq!(active_choreo.r#move, 2);
+            assert_eq!(
+                active_choreo.memory.get("goal").map(String::as_str),
+                Some("test output from move 1")
+            );
         }
 
         // convert_log swaps the Tool log in place for a Choreo log carrying the tool log
@@ -270,9 +275,5 @@ mod tests {
         // Properties inherited from the source tool log
         assert!(!log.properties.idempotent);
         assert!(log.properties.important);
-
-        // Note: Memory would only be populated if the choreo definition has
-        // output_to_choreo_memory configured, which implement_code doesn't have
-        // in move 1's goto_instructions. This test validates the basic navigation works.
     }
 }
