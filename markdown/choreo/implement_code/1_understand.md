@@ -1,9 +1,9 @@
 ## Process
-1. State the goal in one sentence: what to build or change
-2. List the specific conditions that must be true when the work is done
-  a. Each condition must be independently checkable
-  b. Do not specify how to check; that is not needed at this stage
-3. Only if there's no sensible default: ::tenon-chat:: ask the user a question
+1. When the request is ambiguous and no sensible default interpretation exists, ask the user with `ask_question`
+2. State the goal in one sentence: what to build or change
+3. List the specific conditions that must be true when the work is done
+  - Each condition must be independently checkable
+  - Do not specify how to check; that is not needed at this stage
 
 ## Artifact
 ```yaml
