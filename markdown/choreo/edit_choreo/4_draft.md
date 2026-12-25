@@ -13,7 +13,10 @@
 ## Drafting Guidelines
 - Prefix intentional user-facing chat output with `::tenon-chat::`; its proper usage is defined in the "Strict Enforcement Keywords" section of the tenon constitution. For every `::tenon-chat::` usage you write, determine the exact text its effect covers under the constitution's rules and confirm that text is only content to display; if any behavioral text falls within the effect, rewrite the step until none does
 - Do not use "output" to mean "artifact". Use "provide artifact" instead
-- Do not include routing in instruction files unless necessary. Routing is only needed mid-process to invoke a navigation check during processing (e.g. "if X → go to move Y")
+- Do not include routing in instruction files unless necessary. Routing is needed in two cases:
+  1. Mid-process, to invoke a navigation check during processing (e.g. "if X → go to move Y")
+  2. At the end of a move whose last step goes to a specific move other than the next move, such as a loop back to an earlier move (e.g. "the user confirmed the implementation → navigate to move 1")
+  <!-- After a move's last process step, the runtime lists every exit defined in the choreo config as a navigation option with its condition and destination, a loop back to an earlier move included. Case 2 rests on a user request: under the earlier wording, which allowed routing mid-process only, an edit of implement_code_together removed "navigate to move 1" from the confirm branches of its Implement move. -->
 - Do not include explicit steps to provide the Artifact or to proceed to the next move. All artifacts should be defined in the Artifact section
 
 ## Artifact
