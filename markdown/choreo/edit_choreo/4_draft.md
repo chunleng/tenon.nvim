@@ -12,9 +12,6 @@
 
 ## Drafting Guidelines
 - Prefix intentional user-facing chat output with `::tenon-chat::`; its proper usage is defined in the "Strict Enforcement Keywords" section of the tenon constitution. For every `::tenon-chat::` usage you write, determine the exact text its effect covers under the constitution's rules and confirm that text is only content to display; if any behavioral text falls within the effect, rewrite the step until none does
-- Clear, minimal language
-- Include examples when the instruction is abstract or complex
-- Use generic examples (not tied to specific tools/frameworks)
 - Do not use "output" to mean "artifact". Use "provide artifact" instead
 - Do not include routing in instruction files unless necessary. Routing is only needed mid-process to invoke a navigation check during processing (e.g. "if X → go to move Y")
 - Do not include explicit steps to provide the Artifact or to proceed to the next move. All artifacts should be defined in the Artifact section
