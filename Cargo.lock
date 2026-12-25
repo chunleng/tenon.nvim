@@ -16,7 +16,7 @@ checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
 dependencies = [
  "cfg-if",
  "cipher 0.4.4",
- "cpufeatures",
+ "cpufeatures 0.2.17",
 ]
 
 [[package]]
@@ -295,7 +295,7 @@ dependencies = [
  "http 0.2.12",
  "http 1.4.0",
  "percent-encoding",
- "sha2",
+ "sha2 0.10.9",
  "time",
  "tracing",
 ]
@@ -797,6 +797,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
 name = "const-random"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -877,6 +883,15 @@ name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "cpufeatures"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
 ]
@@ -1082,6 +1097,17 @@ dependencies = [
  "block-buffer 0.10.4",
  "crypto-common 0.1.7",
  "subtle",
+]
+
+[[package]]
+name = "digest"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
+dependencies = [
+ "block-buffer 0.12.0",
+ "const-oid",
+ "crypto-common 0.2.2",
 ]
 
 [[package]]
@@ -1639,7 +1665,7 @@ version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -2310,7 +2336,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
 dependencies = [
  "cfg-if",
- "digest",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -3399,21 +3425,20 @@ dependencies = [
 
 [[package]]
 name = "rig"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
  "rig-agent",
  "rig-cassette",
  "rig-core",
- "rig-harness-protocol",
  "rig-reqwest",
  "rig-typesafeai",
 ]
 
 [[package]]
 name = "rig-agent"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
  "async-stream",
  "futures",
@@ -3425,16 +3450,15 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
- "tokio",
  "tracing",
  "tracing-futures",
 ]
 
 [[package]]
 name = "rig-bedrock"
-version = "0.46.0"
+version = "0.47.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "541c4c7ee32e03a05e1788d827043ef72e36efdef028ca140304a1ce52a5a65b"
+checksum = "49c1ec92789b26ace4ad7835a76c350670f023fb141c23bee3915bc33d17d64a"
 dependencies = [
  "async-stream",
  "aws-config",
@@ -3442,7 +3466,7 @@ dependencies = [
  "aws-smithy-eventstream 0.61.6",
  "aws-smithy-runtime-api",
  "aws-smithy-types",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures",
  "http-body 1.0.1",
@@ -3450,17 +3474,17 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.3",
  "tokio",
  "tracing",
 ]
 
 [[package]]
 name = "rig-cassette"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures",
  "rig-agent",
  "rig-core",
@@ -3470,11 +3494,11 @@ dependencies = [
 
 [[package]]
 name = "rig-core"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
  "async-stream",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "fastrand",
  "futures",
@@ -3491,7 +3515,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
- "sha2",
+ "sha2 0.11.3",
  "thiserror 2.0.18",
  "tracing",
  "tracing-subscriber",
@@ -3501,14 +3525,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "rig-harness-protocol"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
-
-[[package]]
 name = "rig-http"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
  "bytes",
  "futures",
@@ -3522,22 +3541,21 @@ dependencies = [
 
 [[package]]
 name = "rig-memory"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "memchr",
  "rig-core",
  "serde",
  "serde_json",
- "sha2",
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "rig-reqwest"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
  "bytes",
  "futures",
@@ -3550,8 +3568,8 @@ dependencies = [
 
 [[package]]
 name = "rig-typesafeai"
-version = "0.46.0"
-source = "git+https://github.com/chunleng/rig?branch=tenon-0.46.0#d1eacda9da0a8c653da562e028524d0b38d6e3ff"
+version = "0.47.2"
+source = "git+https://github.com/chunleng/rig?branch=tenon-0.47.2#8d4d5f628059360f6ec6b5088533ec38269b970a"
 dependencies = [
  "http 1.4.0",
  "rig-core",
@@ -3935,8 +3953,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
  "cfg-if",
- "cpufeatures",
- "digest",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.2",
+ "digest 0.11.3",
 ]
 
 [[package]]

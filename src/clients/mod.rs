@@ -6,9 +6,7 @@ mod openai;
 
 use std::collections::HashMap;
 
-use rig::agent::{
-    AgentHook, HookContext, InvalidToolCallAction, InvalidToolCallContext, StepEventKind,
-};
+use rig::agent::{AgentHook, HookContext, InvalidToolCallAction, InvalidToolCallContext};
 use serde::Deserialize;
 
 /// API key that can be either a direct value or an environment variable reference.
@@ -54,10 +52,6 @@ impl Default for ApiKey {
 pub struct InvalidToolCallHook;
 
 impl AgentHook for InvalidToolCallHook {
-    fn observes(&self, kind: StepEventKind) -> bool {
-        kind == StepEventKind::InvalidToolCall
-    }
-
     async fn on_invalid_tool_call(
         &self,
         _ctx: &HookContext,

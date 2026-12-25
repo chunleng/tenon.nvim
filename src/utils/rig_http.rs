@@ -126,55 +126,42 @@ impl RetryingClient {
 
 impl HttpClientExt for RetryingClient {
     #[allow(clippy::manual_async_fn)]
-    fn send<T, U>(
+    fn send(
         &self,
-        _req: Request<T>,
-    ) -> impl Future<Output = Result<Response<LazyBody<U>>>> + Send + 'static
-    where
-        T: Into<Bytes> + Send,
-        U: From<Bytes> + Send + 'static,
-    {
+        _req: Request<Bytes>,
+    ) -> impl Future<Output = Result<Response<LazyBody>>> + Send + 'static {
         async move {
-            Err(Error::instance(std::io::Error::other(
+            Err(Error::permanent(std::io::Error::other(
                 "buffered send is not implemented: Tenon only streams LLM responses",
             )))
         }
     }
 
     #[allow(clippy::manual_async_fn)]
-    fn send_multipart<U>(
+    fn send_multipart(
         &self,
         _req: Request<MultipartForm>,
-    ) -> impl Future<Output = Result<Response<LazyBody<U>>>> + Send + 'static
-    where
-        U: From<Bytes> + Send + 'static,
-    {
+    ) -> impl Future<Output = Result<Response<LazyBody>>> + Send + 'static {
         async move {
-            Err(Error::instance(std::io::Error::other(
+            Err(Error::permanent(std::io::Error::other(
                 "buffered multipart send is not implemented: Tenon only streams LLM responses",
             )))
         }
     }
 
-    fn send_streaming<T>(
+    fn send_streaming(
         &self,
-        req: Request<T>,
-    ) -> impl Future<Output = Result<StreamingResponse>> + Send
-    where
-        T: Into<Bytes> + Send,
-    {
+        req: Request<Bytes>,
+    ) -> impl Future<Output = Result<StreamingResponse>> + Send {
         let inner = self.inner.clone();
         let retry = self.retry;
-        let (parts, body) = req.into_parts();
-        let body: Bytes = body.into();
-        // A cloneable template so every retry attempt can send a fresh copy.
-        let template = Request::from_parts(parts.clone(), body);
         async move {
             let mut retries_used = 0u32;
             loop {
                 // Only the pre-stream phase (up to the response head) is
                 // retried; the stream itself is handed to the caller as-is.
-                match inner.send_streaming(template.clone()).await {
+                // A clone per attempt lets a retry send a fresh copy of the body.
+                match inner.send_streaming(req.clone()).await {
                     Ok(response) => return Ok(response),
                     Err(e) => match retry.next_backoff(&e, retries_used) {
                         Some(delay) => {
@@ -256,7 +243,7 @@ mod tests {
                         HeaderMap::new(),
                         "stub failure".to_string(),
                     ),
-                    None => Error::instance(std::io::Error::other("connection reset by peer")),
+                    None => Error::transient(std::io::Error::other("connection reset by peer")),
                 });
             }
             None
@@ -264,21 +251,17 @@ mod tests {
     }
 
     impl HttpClientExt for StubInner {
-        fn send<T, U>(
+        fn send(
             &self,
-            _req: Request<T>,
-        ) -> impl Future<Output = Result<Response<LazyBody<U>>>> + Send + 'static
-        where
-            T: Into<Bytes> + Send,
-            U: From<Bytes> + Send + 'static,
-        {
+            _req: Request<Bytes>,
+        ) -> impl Future<Output = Result<Response<LazyBody>>> + Send + 'static {
             let failure = self.attempt();
             async move {
                 if let Some(e) = failure {
                     return Err(e);
                 }
-                let body: LazyBody<U> =
-                    Box::pin(async { Ok::<U, Error>(U::from(Bytes::from_static(b"ok"))) });
+                let body: LazyBody =
+                    Box::pin(async { Ok::<Bytes, Error>(Bytes::from_static(b"ok")) });
                 Response::builder()
                     .status(200)
                     .body(body)
@@ -286,20 +269,17 @@ mod tests {
             }
         }
 
-        fn send_multipart<U>(
+        fn send_multipart(
             &self,
             _req: Request<MultipartForm>,
-        ) -> impl Future<Output = Result<Response<LazyBody<U>>>> + Send + 'static
-        where
-            U: From<Bytes> + Send + 'static,
-        {
+        ) -> impl Future<Output = Result<Response<LazyBody>>> + Send + 'static {
             let failure = self.attempt();
             async move {
                 if let Some(e) = failure {
                     return Err(e);
                 }
-                let body: LazyBody<U> =
-                    Box::pin(async { Ok::<U, Error>(U::from(Bytes::from_static(b"ok"))) });
+                let body: LazyBody =
+                    Box::pin(async { Ok::<Bytes, Error>(Bytes::from_static(b"ok")) });
                 Response::builder()
                     .status(200)
                     .body(body)
@@ -307,13 +287,10 @@ mod tests {
             }
         }
 
-        fn send_streaming<T>(
+        fn send_streaming(
             &self,
-            _req: Request<T>,
-        ) -> impl Future<Output = Result<StreamingResponse>> + Send
-        where
-            T: Into<Bytes> + Send,
-        {
+            _req: Request<Bytes>,
+        ) -> impl Future<Output = Result<StreamingResponse>> + Send {
             let failure = self.attempt();
             async move {
                 if let Some(e) = failure {
@@ -735,7 +712,7 @@ mod tests {
         let attempts = Arc::new(AtomicUsize::new(0));
         let client = stub_client(attempts.clone(), 0, None);
 
-        let send_result = client.send::<Bytes, Bytes>(stub_request()).await;
+        let send_result = client.send(stub_request()).await;
         assert!(send_result.is_err(), "buffered send is not implemented");
 
         let multipart_request = Request::builder()
@@ -743,7 +720,7 @@ mod tests {
             .uri("http://stub")
             .body(MultipartForm::new())
             .expect("static request parts are valid");
-        let multipart_result = client.send_multipart::<Bytes>(multipart_request).await;
+        let multipart_result = client.send_multipart(multipart_request).await;
         assert!(
             multipart_result.is_err(),
             "buffered multipart send is not implemented"
